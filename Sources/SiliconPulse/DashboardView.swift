@@ -161,6 +161,19 @@ enum Snapshot {
         let monitor = SystemMonitor.shared
         let tab: DashboardTab = args.contains("flow") ? .flow : .overview
         try? await Task.sleep(for: .seconds(5))
+        if args.contains("bandwidths") {
+            // Ladění: tabulka propustnosti paměti pro různé čipy (název, P-jádra, E-jádra).
+            let chips: [(String, Int, Int)] = [("Apple M1", 4, 4), ("Apple M2 Pro", 8, 4), ("Apple M3 Max", 10, 4),
+                ("Apple M3 Max", 12, 4), ("Apple M4", 4, 6), ("Apple M4 Pro", 8, 4), ("Apple M4 Pro", 10, 4),
+                ("Apple M4 Max", 10, 4), ("Apple M4 Max", 12, 4), ("Apple M2 Ultra", 16, 8), ("Apple M9", 8, 4)]
+            for (n, p, e) in chips {
+                let c = ChipInfo(name: n, eCores: e, pCores: p, gpuCores: 0, aneCores: 0, memoryBytes: 0, eL2: 0, pL2: 0, eL1i: 0, eL1d: 0, pL1i: 0, pL1d: 0)
+                print("\(n) (\(p)P+\(e)E): \(c.memoryBandwidth.map { "\($0 / 1e9) GB/s" } ?? "neznámá")")
+            }
+            print("Tento Mac: \(FlowScale.bandwidthLabel), známá: \(FlowScale.knownBandwidth != nil)")
+            NSApplication.shared.terminate(nil)
+            return
+        }
         if args.contains("menulabel") {
             // Ladění: šířky popisku v liště pro různé hodnoty.
             for p in [0, 5, 42, 100] { print("popisek \(p) %: šířka \(MenuBarLabel.render(percent: p).size.width) pt") }

@@ -41,16 +41,20 @@ struct FlowLink: Identifiable {
 }
 
 enum FlowScale {
-    /// Teoretická propustnost paměti Apple M4 (LPDDR5X-7500, 128 bit).
-    static let memoryBandwidth = 120e9
+    /// Maximální propustnost paměti tohoto čipu (technické údaje Apple).
+    static let knownBandwidth: Double? = ChipInfo.load().memoryBandwidth
+    /// Pro neznámé čipy měřítko 120 GB/s jen kvůli vizuálu; procenta se pak nezobrazují.
+    static let memoryBandwidth = knownBandwidth ?? 120e9
+    static var bandwidthLabel: String { "\(Int((memoryBandwidth / 1e9).rounded())) GB/s" }
 
-    /// Logaritmické měřítko pro vizuál: 1 MB/s → 0, 120 GB/s → 1.
+    /// Logaritmické měřítko pro vizuál: 1 MB/s → 0, maximum paměti → 1.
     static func level(_ bytesPerSecond: Double) -> Double {
         guard bytesPerSecond > 1e6 else { return 0 }
         return min(1, log10(bytesPerSecond / 1e6) / log10(memoryBandwidth / 1e6))
     }
 
     static func utilization(_ bytesPerSecond: Double) -> String {
+        guard knownBandwidth != nil else { return "—" }
         let p = bytesPerSecond / memoryBandwidth * 100
         let s = p < 10 ? String(format: "%.1f", p) : String(format: "%.0f", p)
         return s.replacingOccurrences(of: ".", with: ",") + " %"
@@ -271,7 +275,7 @@ struct FlowMapView: View {
                     HStack {
                         Text("\(Fmt.bytes(m.used)) využito")
                         Spacer()
-                        Text("\(Fmt.rate(dram)) z 120 GB/s").foregroundStyle(Palette.memory)
+                        Text(FlowScale.knownBandwidth == nil ? Fmt.rate(dram) : "\(Fmt.rate(dram)) z \(FlowScale.bandwidthLabel)").foregroundStyle(Palette.memory)
                     }
                     .font(.system(size: 11, weight: .medium, design: .monospaced))
                 }
@@ -302,7 +306,7 @@ struct FlowMapView: View {
             HStack(spacing: 6) {
                 LinearGradient(colors: [Palette.load(0), Palette.load(0.5), Palette.load(1)], startPoint: .leading, endPoint: .trailing)
                     .frame(width: 60, height: 6).clipShape(Capsule())
-                Text("vytížení trasy (log. měřítko, 1 MB/s → 120 GB/s)")
+                Text("vytížení trasy (log. měřítko, 1 MB/s → \(FlowScale.bandwidthLabel))")
             }
             Spacer()
             Text("Komponenty Apple Silicon si data nepředávají napřímo: sdílejí jednu paměť přes fabric. " + (monitor.soc.bandwidthFromHistograms

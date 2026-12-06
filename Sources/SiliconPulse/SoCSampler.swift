@@ -398,6 +398,7 @@ enum Diagnostics {
         var out = "SiliconPulse – diagnostika\n"
         out += "Čip: \(sysctlString("machdep.cpu.brand_string") ?? "?")\n"
         out += "macOS: \(ProcessInfo.processInfo.operatingSystemVersionString)\n"
+        out += "Propustnost paměti: \(ChipInfo.load().memoryBandwidth.map { "\($0 / 1e9) GB/s" } ?? "neznámá")\n"
         for level in 0..<(sysctlInt("hw.nperflevels") ?? 0) {
             out += "perflevel\(level): \(sysctlString("hw.perflevel\(level).name") ?? "?") × \(sysctlInt("hw.perflevel\(level).logicalcpu") ?? 0)\n"
         }

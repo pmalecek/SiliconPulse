@@ -16,6 +16,29 @@ struct ChipInfo {
     let eL1i: Int, eL1d: Int
     let pL1i: Int, pL1d: Int
 
+    /// Maximální propustnost unifikované paměti v B/s podle technických údajů Apple (nil = neznámý čip).
+    /// U M3 Max a M4 Max závisí na variantě (počet jader CPU).
+    var memoryBandwidth: Double? {
+        let n = name.replacingOccurrences(of: "Apple ", with: "")
+        let cores = pCores + eCores
+        let gbps: Double? = switch n {
+        case "M1": 68.25
+        case "M1 Pro", "M2 Pro": 200
+        case "M1 Max", "M2 Max": 400
+        case "M1 Ultra", "M2 Ultra": 800
+        case "M2", "M3": 100
+        case "M3 Pro": 150
+        case "M3 Max": cores >= 16 ? 400 : 300
+        case "M3 Ultra": 819
+        case "M4": 120
+        case "M4 Pro": 273
+        case "M4 Max": cores >= 16 ? 546 : 410
+        case "M5": 153
+        default: nil
+        }
+        return gbps.map { $0 * 1e9 }
+    }
+
     /// Velikost SLC Apple oficiálně neuvádí; jde o hodnoty z veřejných analýz čipů (nil = neznámo).
     var slcEstimate: Int? {
         let n = name.replacingOccurrences(of: "Apple ", with: "")
