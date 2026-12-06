@@ -35,8 +35,10 @@ struct ChipInfo {
         case "M4 Max": cores >= 16 ? 546 : 410
         case "M5": 153
         // Řada A (např. MacBook Neo): Apple propustnost neuvádí, viz memoryBandwidthEstimated.
-        case "A18 Pro": 60   // LPDDR5X-7500, 64 bit
-        default: nil         // A19 Pro, A20 Pro a další: zatím bez spolehlivého údaje
+        case "A18 Pro": 60
+        case "A19 Pro": 76.8
+        case "A20 Pro": 115
+        default: nil
         }
         return gbps.map { $0 * 1e9 }
     }
