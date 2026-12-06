@@ -289,8 +289,8 @@ struct FlowMapView: View {
                     .font(.system(size: 12)).foregroundStyle(.secondary)
             }
             Spacer()
-            Stat(label: "Paměť celkem", value: Fmt.rate(monitor.soc.dramLink.total), color: Palette.memory)
-            Stat(label: "Vytížení paměti", value: FlowScale.utilization(monitor.soc.dramLink.total), color: Palette.load(monitor.soc.dramLink.total / FlowScale.memoryBandwidth))
+            Stat(label: "Paměť celkem", value: Fmt.rate(monitor.soc.dramLink.total), color: Palette.memory, chars: 10)
+            Stat(label: "Vytížení paměti", value: FlowScale.utilization(monitor.soc.dramLink.total), color: Palette.load(monitor.soc.dramLink.total / FlowScale.memoryBandwidth), chars: 6)
                 .padding(.leading, 20)
         }
     }

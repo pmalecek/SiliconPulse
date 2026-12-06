@@ -219,15 +219,26 @@ struct Stat: View {
     let label: String
     let value: String
     var color: Color = .white
+    /// Počet znaků nejdelší očekávané hodnoty. Když je zadán, má údaj pevnou šířku
+    /// a sousední prvky se při změně hodnoty neposouvají.
+    var chars: Int? = nil
+
+    /// Šířka jednoho znaku písma hodnot (neproporcionální písmo → všechny znaky stejně široké).
+    private static let charWidth: CGFloat = {
+        let font = NSFont.monospacedSystemFont(ofSize: 15, weight: .semibold)
+        return ("0" as NSString).size(withAttributes: [.font: font]).width
+    }()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(label).font(.system(size: 10, weight: .medium)).foregroundStyle(.secondary).textCase(.uppercase)
+                .lineLimit(1).fixedSize()
             Text(value).font(.system(size: 15, weight: .semibold, design: .monospaced)).foregroundStyle(color)
                 .lineLimit(1)
                 .fixedSize()
                 .contentTransition(.numericText())
         }
+        .frame(width: chars.map { CGFloat($0) * Self.charWidth + 2 }, alignment: .leading)
     }
 }
 
@@ -277,12 +288,12 @@ struct HeaderView: View {
             }
             Spacer()
             HStack(spacing: 18) {
-                Stat(label: "CPU", value: Fmt.percent(monitor.cpuTotal), color: Palette.load(monitor.cpuTotal))
-                Stat(label: "GPU", value: Fmt.percent(monitor.soc.gpuUtilization), color: Palette.gpu)
-                Stat(label: "ANE", value: Fmt.percent(monitor.soc.aneActivity), color: Palette.ane)
-                Stat(label: "RAM", value: Fmt.bytes(monitor.memory.used), color: Palette.memory)
-                Stat(label: "Příkon", value: Fmt.watts(monitor.soc.systemPower), color: Palette.power)
-                Stat(label: "Disk I/O", value: Fmt.rate(monitor.disk.readPerSec + monitor.disk.writePerSec), color: Palette.read)
+                Stat(label: "CPU", value: Fmt.percent(monitor.cpuTotal), color: Palette.load(monitor.cpuTotal), chars: 5)
+                Stat(label: "GPU", value: Fmt.percent(monitor.soc.gpuUtilization), color: Palette.gpu, chars: 5)
+                Stat(label: "ANE", value: Fmt.percent(monitor.soc.aneActivity), color: Palette.ane, chars: 5)
+                Stat(label: "RAM", value: Fmt.bytes(monitor.memory.used), color: Palette.memory, chars: 8)
+                Stat(label: "Příkon", value: Fmt.watts(monitor.soc.systemPower), color: Palette.power, chars: 6)
+                Stat(label: "Disk I/O", value: Fmt.rate(monitor.disk.readPerSec + monitor.disk.writePerSec), color: Palette.read, chars: 10)
                 ChipBadge(brand: monitor.chip.name, activity: monitor.cpuTotal)
             }
         }
@@ -470,7 +481,7 @@ struct DiskCard: View {
             }
 
             HStack(spacing: 24) {
-                Stat(label: "Čtení", value: Fmt.rate(d.readPerSec), color: Palette.read)
+                Stat(label: "Čtení", value: Fmt.rate(d.readPerSec), color: Palette.read, chars: 10)
                 Stat(label: "Zápis", value: Fmt.rate(d.writePerSec), color: Palette.write)
             }
 
