@@ -232,8 +232,8 @@ struct FlowMapView: View {
                 PulseGrid(count: monitor.chip.aneCores, columns: 8, level: s.aneActivity, color: Palette.ane, cellHeight: 22)
             }
         case .display:
-            NodeBox(title: "Displej", subtitle: "obnova obrazu", symbol: "display", tint: .white) {
-                Text(Fmt.rate(s.displayLink.total))
+            NodeBox(title: "Displej", subtitle: s.displayEstimated ? "odhad z rozlišení" : "obnova obrazu", symbol: "display", tint: .white) {
+                Text((s.displayEstimated ? "≈ " : "") + Fmt.rate(s.displayLink.total))
                     .font(.system(size: 15, weight: .semibold, design: .monospaced))
                     .contentTransition(.numericText())
             }

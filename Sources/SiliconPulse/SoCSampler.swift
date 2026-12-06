@@ -1,5 +1,6 @@
 import Foundation
 import IOKit
+import CoreGraphics
 import CSMC
 
 // MARK: - Neveřejné API IOReport (libIOReport.dylib)
@@ -52,6 +53,9 @@ struct SoCSnapshot {
     var aneBandwidth: Double = 0        // B/s čtení + zápis
     var aneInterrupts: Double = 0       // přerušení za sekundu
     var aneActivity: Double = 0         // 0…1, odhad z datového toku
+
+    /// Odhad toku displejů z rozlišení (viz DisplayEstimator).
+    var displayEstimate = LinkRate()
 
     /// Datové toky z paměťového řadiče (AMC Perf Counters), název kanálu → B/s.
     var amcRates: [String: Double] = [:]
@@ -111,11 +115,16 @@ extension SoCSnapshot {
         amcRates.filter { ($0.key.hasSuffix(" RD") || $0.key.hasSuffix(" WR")) && $0.key.contains("AF ") }.values.reduce(0, +)
     }
 
-    /// Všechny displeje: vestavěný (DISP) i externí (DISPEXT0, DISPEXT1 …, např. Mac mini / Studio).
-    var displayLink: LinkRate {
+    /// Naměřený tok všech displejů: vestavěný (DISP) i externí (DISPEXT0, DISPEXT1 …).
+    var measuredDisplayLink: LinkRate {
         let a = fabricLink("DISP"), b = fabricLink("DISPEXT")
         return LinkRate(read: a.read + b.read, write: a.write + b.write)
     }
+
+    /// Tok displejů. Když čip pro aktivní displej nic nehlásí (např. externí monitor u Mac mini),
+    /// použije se odhad z rozlišení a obnovovací frekvence (displayEstimated = true).
+    var displayLink: LinkRate { displayEstimated ? displayEstimate : measuredDisplayLink }
+    var displayEstimated: Bool { measuredDisplayLink.total < 1e6 && displayEstimate.total > 0 }
 
     /// Provoz agenta přímo do DRAM (kanály „<AGENT> DCS RD/WR“), tj. co neobsloužila SLC.
     func dramLink(_ agent: String) -> LinkRate { sum(agent) { $0.contains(" DCS ") } }
@@ -284,7 +293,7 @@ final class SoCSampler {
                 var sum = 0.0, samples = 0.0, lower = 0.0
                 for i in 0..<IOReportStateGetCount(ch) {
                     let label = IOReportStateGetNameForIndex(ch, i)?.takeUnretainedValue() as String? ?? ""
-                    let upper = (Double(label.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "GB/s", with: "")) ?? lower) * 1e9
+                    let upper = Self.bytesPerSecond(label) ?? lower
                     let count = Double(max(0, IOReportStateGetResidency(ch, i)))
                     sum += count * (i == 0 ? upper / 4 : (lower + upper) / 2)
                     samples += count
@@ -307,7 +316,19 @@ final class SoCSampler {
         let coreCount = coreFreq.keys.max().map { $0 + 1 } ?? 0
         snap.coreFreqs = (0..<coreCount).map { coreFreq[$0] ?? 0 }
         snap.aneBandwidth = snap.fabricLink("ANE").total
+        snap.displayEstimate = DisplayEstimator.estimate()
         snap.aneActivity = min(1, snap.aneBandwidth / Self.aneFullScaleBandwidth)
+    }
+
+    /// Hranice pásma histogramu („4GB/s“, „500MB/s“, „250 KB/s“) v B/s.
+    static func bytesPerSecond(_ label: String) -> Double? {
+        let t = label.trimmingCharacters(in: .whitespaces).uppercased()
+        let units: [(String, Double)] = [("GB/S", 1e9), ("MB/S", 1e6), ("KB/S", 1e3), ("B/S", 1)]
+        for (unit, factor) in units where t.hasSuffix(unit) {
+            let number = t.dropLast(unit.count).trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")
+            return Double(number).map { $0 * factor }
+        }
+        return nil
     }
 
     /// Převede histogramy PMP na stejné názvy kanálů, jaké používá „AMC Stats“
@@ -430,7 +451,15 @@ enum Diagnostics {
             let relevant = g.hasPrefix("AMC") || g.hasPrefix("PMP") || g.contains("Fabric")
                 || n.hasSuffix(" RD") || n.hasSuffix(" WR") || n.contains("ANE") || g == "Energy Model"
             if relevant && !g.hasPrefix("Interrupt") {
-                detail.append("\(g) | \(s) | \(n) | \(u) | \(IOReportSimpleGetIntegerValue(ch, 0))")
+                var value = "\(IOReportSimpleGetIntegerValue(ch, 0))"
+                if g == "PMP" && n.contains("DISP") {
+                    // Histogramy displeje vypisujeme celé: popisky pásem a počty vzorků.
+                    value = (0..<max(0, IOReportStateGetCount(ch))).map {
+                        "\(IOReportStateGetNameForIndex(ch, $0)?.takeUnretainedValue() as String? ?? "?")=\(IOReportStateGetResidency(ch, $0))"
+                    }.joined(separator: " ")
+                    if value.isEmpty { value = "(žádná pásma)" }
+                }
+                detail.append("\(g) | \(s) | \(n) | \(u) | \(value)")
             }
         }
         out += "\n== Skupiny IOReport (skupina | podskupina: počet kanálů) ==\n"
@@ -446,6 +475,8 @@ enum Diagnostics {
             let l = s.fabricLink(agent)
             out += "\(agent): čtení \(Int(l.read)) B/s, zápis \(Int(l.write)) B/s\n"
         }
+        out += "Displeje: naměřeno \(Int(s.measuredDisplayLink.total)) B/s, odhad z rozlišení \(Int(s.displayEstimate.total)) B/s\n"
+        out += DisplayEstimator.describe()
         out += "DRAM: čtení \(Int(s.dramLink.read)) B/s, zápis \(Int(s.dramLink.write)) B/s\n"
         out += "SLC: zásahy \(Int(s.slcHits)) B/s, výpadky \(Int(s.slcMisses)) B/s, úspěšnost \(Int(s.slcHitRate * 100)) %\(s.slcEstimated ? " (odhad)" : "")\n"
         out += "Zdroj toků: \(s.bandwidthFromHistograms ? "histogramy PMP" : "čítače AMC")\n"
@@ -468,5 +499,36 @@ enum Diagnostics {
             }
         }
         do { try text.write(to: url, atomically: true, encoding: .utf8); return url } catch { return nil }
+    }
+}
+
+
+// MARK: - Odhad toku displejů
+
+/// Displej při každém obnovení obrazu přečte celý snímek z paměti. Tok ≈ šířka × výška × frekvence
+/// × 4 B × komprese. Kompresi (~0,45) jsme naměřili na M4 proti přímým čítačům (0,78 vs. 1,83 GB/s).
+enum DisplayEstimator {
+    static let compression = 0.45
+
+    static func estimate() -> LinkRate {
+        LinkRate(read: modes().reduce(0) { $0 + $1.bytesPerSecond } * compression, write: 0)
+    }
+
+    static func describe() -> String {
+        modes().map { "  displej \($0.width)×\($0.height) @ \(Int($0.hz)) Hz\($0.builtin ? " (vestavěný)" : "")\n" }.joined()
+    }
+
+    private struct Mode { let width: Int, height: Int, hz: Double, builtin: Bool
+        var bytesPerSecond: Double { Double(width * height) * hz * 4 } }
+
+    private static func modes() -> [Mode] {
+        var ids = [CGDirectDisplayID](repeating: 0, count: 16)
+        var count: UInt32 = 0
+        guard CGGetActiveDisplayList(16, &ids, &count) == .success else { return [] }
+        return ids.prefix(Int(count)).compactMap { id in
+            guard CGDisplayIsAsleep(id) == 0, let m = CGDisplayCopyDisplayMode(id) else { return nil }
+            return Mode(width: m.pixelWidth, height: m.pixelHeight, hz: m.refreshRate > 0 ? m.refreshRate : 60,
+                        builtin: CGDisplayIsBuiltin(id) != 0)
+        }
     }
 }
