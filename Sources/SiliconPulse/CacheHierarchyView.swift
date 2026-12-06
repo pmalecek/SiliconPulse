@@ -119,9 +119,9 @@ struct CacheHierarchyView: View {
                     .rotationEffect(.degrees(-90))
                     .animation(.easeInOut(duration: 0.8), value: s.slcHitRate)
                 VStack(spacing: 0) {
-                    Text(Fmt.percent(s.slcHitRate)).font(.system(size: 15, weight: .bold, design: .rounded))
+                    Text((s.slcEstimated ? "≈ " : "") + Fmt.percent(s.slcHitRate)).font(.system(size: 15, weight: .bold, design: .rounded))
                         .contentTransition(.numericText())
-                    Text("zásahy").font(.system(size: 8)).foregroundStyle(.secondary)
+                    Text(s.slcEstimated ? "odhad" : "zásahy").font(.system(size: 8)).foregroundStyle(.secondary)
                 }
             }
             .frame(width: 70, height: 70)

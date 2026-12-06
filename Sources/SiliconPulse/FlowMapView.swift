@@ -248,7 +248,7 @@ struct FlowMapView: View {
                         .font(.system(size: 17, weight: .bold, design: .monospaced))
                         .foregroundStyle(Palette.power)
                     Spacer()
-                    Text("SLC zásahy \(Fmt.percent(s.slcHitRate))")
+                    Text("SLC zásahy \(s.slcEstimated ? "≈ " : "")\(Fmt.percent(s.slcHitRate))")
                         .font(.system(size: 10, weight: .medium, design: .monospaced))
                         .foregroundStyle(.secondary)
                 }
@@ -305,7 +305,9 @@ struct FlowMapView: View {
                 Text("vytížení trasy (log. měřítko, 1 MB/s → 120 GB/s)")
             }
             Spacer()
-            Text("Komponenty Apple Silicon si data nepředávají napřímo: sdílejí jednu paměť přes fabric. Údaje jsou z čítačů paměťového řadiče.")
+            Text("Komponenty Apple Silicon si data nepředávají napřímo: sdílejí jednu paměť přes fabric. " + (monitor.soc.bandwidthFromHistograms
+                 ? "Tento čip nemá přímé čítače toku; hodnoty jsou odhad z histogramů řadiče výkonu (± 10 %, u malých toků víc)."
+                 : "Údaje jsou z čítačů paměťového řadiče."))
                 .multilineTextAlignment(.trailing)
                 .frame(maxWidth: 360, alignment: .trailing)
         }

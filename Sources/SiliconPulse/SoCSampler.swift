@@ -59,7 +59,17 @@ struct SoCSnapshot {
     /// System Level Cache: data obsloužená z cache (zásahy) a data, pro která se muselo do DRAM (výpadky), B/s.
     var slcHits: Double = 0
     var slcMisses: Double = 0
-    var slcHitRate: Double { slcHits + slcMisses > 0 ? slcHits / (slcHits + slcMisses) : 0 }
+    /// Úspěšnost SLC. Z přímých čítačů (DSID), jinak odhad z poměru provozu fabric/DRAM.
+    var slcHitRate: Double {
+        if slcHits + slcMisses > 0 { return slcHits / (slcHits + slcMisses) }
+        let fabric = fabricTotal, dram = dramLink.total
+        return fabric > 1e6 ? min(max(1 - dram / fabric, 0), 1) : 0
+    }
+    /// true = úspěšnost SLC je jen odhad (čip nemá čítače DSID, např. M4 Pro).
+    var slcEstimated: Bool { slcHits + slcMisses == 0 }
+
+    /// Zdroj datových toků: přímé čítače paměťového řadiče, nebo histogramy PMP (čipy bez „AMC Stats“).
+    var bandwidthFromHistograms = false
 
     var systemPower: Double = 0         // W, SMC PSTR
     var socPower: Double = 0            // W, SMC PHPS
@@ -96,6 +106,11 @@ extension SoCSnapshot {
     /// Součet čtení/zápisu daného agenta na úrovni fabricu (kanály „<AGENT> … AF RD/WR“).
     func fabricLink(_ agent: String) -> LinkRate { sum(agent) { $0.contains("AF ") } }
 
+    /// Celkový provoz všech agentů na fabricu (kanály „… AF RD/WR“).
+    var fabricTotal: Double {
+        amcRates.filter { ($0.key.hasSuffix(" RD") || $0.key.hasSuffix(" WR")) && $0.key.contains("AF ") }.values.reduce(0, +)
+    }
+
     /// Všechny displeje: vestavěný (DISP) i externí (DISPEXT0, DISPEXT1 …, např. Mac mini / Studio).
     var displayLink: LinkRate {
         let a = fabricLink("DISP"), b = fabricLink("DISPEXT")
@@ -122,6 +137,9 @@ extension SoCSnapshot {
 final class SoCSampler {
     /// Datový tok ANE, který považujeme za „plné vytížení“ (naměřeno na M4 při klasifikaci obrázků ≈ 6 GB/s).
     static let aneFullScaleBandwidth = 8e9
+
+    /// Ladění: `--pmp` ignoruje přímé čítače AMC a použije histogramy PMP (jako na M4 Pro).
+    static let forceHistograms = CommandLine.arguments.contains("--pmp")
 
     private var subscription: IOReportSubscriptionRef?
     private var subscribed: CFMutableDictionary?
@@ -153,6 +171,8 @@ final class SoCSampler {
             ("GPU Stats", "GPU Performance States"),
             ("AMC Stats", nil),
             ("PMP", "DSID Stats"),
+            ("PMP", "AF BW"),
+            ("PMP", "DCS BW"),
             ("Interrupt Statistics (by index)", "ane 0"),
         ]
         var merged: CFMutableDictionary?
@@ -218,6 +238,7 @@ final class SoCSampler {
         let dt = max(now.timeIntervalSince(lastTime), 0.001)
 
         var coreFreq: [Int: Double] = [:]
+        var histograms: [(name: String, dram: Bool, sum: Double, samples: Double)] = []
 
         for item in items {
             let ch = item as CFDictionary
@@ -246,7 +267,7 @@ final class SoCSampler {
                 snap.gpuFreq = r.freq
                 snap.gpuActive = r.active
 
-            case ("AMC Stats", let sub) where sub.contains("Perf"):
+            case ("AMC Stats", let sub) where sub.contains("Perf") && !Self.forceHistograms:
                 // Čipy s více paměťovými řadiči hlásí stejné kanály vícekrát → sčítáme.
                 let bytes = max(0, IOReportSimpleGetIntegerValue(ch, 0))
                 snap.amcRates[name, default: 0] += Double(bytes) / dt
@@ -255,6 +276,22 @@ final class SoCSampler {
                 let v = Double(max(0, IOReportSimpleGetIntegerValue(ch, 0))) / dt
                 if name.hasSuffix("Hits") { snap.slcHits += v } else if name.hasSuffix("Misses") { snap.slcMisses += v }
 
+            case ("PMP", let sub) where sub == "AF BW" || sub == "DCS BW":
+                // Histogram: kolik vzorků připadlo na pásmo „≤ N GB/s“. Průměr počítáme ze středů pásem,
+                // první pásmo (většinou klid) jako ¼ jeho šířky. Kalibrováno na M4 proti přímým čítačům
+                // AMC: odchylka ~5–10 % při zátěži, u téměř nečinných komponent víc.
+                guard !name.contains("+") else { continue }   // „RD+WR“ je jen součet
+                var sum = 0.0, samples = 0.0, lower = 0.0
+                for i in 0..<IOReportStateGetCount(ch) {
+                    let label = IOReportStateGetNameForIndex(ch, i)?.takeUnretainedValue() as String? ?? ""
+                    let upper = (Double(label.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "GB/s", with: "")) ?? lower) * 1e9
+                    let count = Double(max(0, IOReportStateGetResidency(ch, i)))
+                    sum += count * (i == 0 ? upper / 4 : (lower + upper) / 2)
+                    samples += count
+                    lower = upper
+                }
+                histograms.append((name, sub == "DCS BW", sum, samples))
+
             case (_, "ane 0") where name.contains("First Level Interrupt Handler Count"):
                 snap.aneInterrupts = Double(max(0, IOReportSimpleGetIntegerValue(ch, 0))) / dt
 
@@ -262,10 +299,40 @@ final class SoCSampler {
             }
         }
 
+        if snap.amcRates.isEmpty && !histograms.isEmpty {
+            snap.amcRates = Self.ratesFromHistograms(histograms)
+            snap.bandwidthFromHistograms = true
+        }
+
         let coreCount = coreFreq.keys.max().map { $0 + 1 } ?? 0
         snap.coreFreqs = (0..<coreCount).map { coreFreq[$0] ?? 0 }
         snap.aneBandwidth = snap.fabricLink("ANE").total
         snap.aneActivity = min(1, snap.aneBandwidth / Self.aneFullScaleBandwidth)
+    }
+
+    /// Převede histogramy PMP na stejné názvy kanálů, jaké používá „AMC Stats“
+    /// (např. „PACC1 RD“ → „PCPU1 AF RD“, „AGX WR“ v DCS → „GFX DCS WR“).
+    private static func ratesFromHistograms(_ h: [(name: String, dram: Bool, sum: Double, samples: Double)]) -> [String: Double] {
+        // Okno měření = nejvyšší počet vzorků (agent, který měl celou dobu nějaký vzorek).
+        let window = h.map(\.samples).max() ?? 0
+        guard window > 0 else { return [:] }
+        let agents = [("PACC", "PCPU"), ("EACC", "ECPU"), ("AGX", "GFX"), ("DISPINT", "DISP"), ("DISP", "DISP"),
+                      ("DISPEXT", "DISPEXT"), ("ANE", "ANE"), ("ANS", "ANS")]
+        var rates: [String: Double] = [:]
+        for e in h {
+            let dir = e.name.hasSuffix(" RD") ? "RD" : e.name.hasSuffix(" WR") ? "WR" : nil
+            guard let dir else { continue }
+            let rate = e.sum / window
+            let prefix = e.name.prefix { $0 != " " }
+            // AMCC = celý paměťový řadič → celkový provoz DRAM (ostatní agenti jsou jeho části).
+            if e.dram && prefix == "AMCC" { rates["DCS \(dir)", default: 0] += rate }
+            for (pmp, app) in agents where prefix.hasPrefix(pmp) && prefix.dropFirst(pmp.count).allSatisfy(\.isNumber) {
+                let digits = prefix.dropFirst(pmp.count)
+                let key = "\(app)\(digits)\(e.dram ? " DCS" : " AF") \(dir)"
+                rates[key, default: 0] += rate
+            }
+        }
+        return rates
     }
 
     /// Vážený průměr frekvence přes aktivní stavy (bez IDLE/OFF) a podíl aktivního času.
@@ -379,14 +446,26 @@ enum Diagnostics {
             out += "\(agent): čtení \(Int(l.read)) B/s, zápis \(Int(l.write)) B/s\n"
         }
         out += "DRAM: čtení \(Int(s.dramLink.read)) B/s, zápis \(Int(s.dramLink.write)) B/s\n"
-        out += "SLC: zásahy \(Int(s.slcHits)) B/s, výpadky \(Int(s.slcMisses)) B/s\n"
+        out += "SLC: zásahy \(Int(s.slcHits)) B/s, výpadky \(Int(s.slcMisses)) B/s, úspěšnost \(Int(s.slcHitRate * 100)) %\(s.slcEstimated ? " (odhad)" : "")\n"
+        out += "Zdroj toků: \(s.bandwidthFromHistograms ? "histogramy PMP" : "čítače AMC")\n"
         out += "AMC kanálů zachyceno: \(s.amcRates.count)\n"
         return write(out)
     }
 
     private static func write(_ text: String) -> URL? {
-        let url = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Desktop/SiliconPulse-diagnostika.txt")
+        let args = CommandLine.arguments
+        var url: URL
+        if let i = args.firstIndex(of: "--diagnose"), i + 1 < args.count, !args[i + 1].hasPrefix("--") {
+            url = URL(fileURLWithPath: args[i + 1])
+        } else {
+            // Na ploše nikdy nepřepíše starší diagnostiku: další soubory dostanou číslo.
+            let desktop = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Desktop")
+            url = desktop.appendingPathComponent("SiliconPulse-diagnostika.txt")
+            var n = 2
+            while FileManager.default.fileExists(atPath: url.path) {
+                url = desktop.appendingPathComponent("SiliconPulse-diagnostika-\(n).txt"); n += 1
+            }
+        }
         do { try text.write(to: url, atomically: true, encoding: .utf8); return url } catch { return nil }
     }
 }
