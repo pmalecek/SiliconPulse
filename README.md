@@ -34,6 +34,12 @@ pravým tlačítkem → **Otevřít** (aplikace je podepsaná jen ad-hoc).
 - příkon systému, SoC a GPU, teplota čipu
 - odznak čipu podle modelu (M1–M4, Pro/Max/Ultra)
 
+**Systémová nabídka a aktualizace**
+- ikona v liště s vytížením CPU a kompaktním panelem (CPU, GPU, ANE, RAM, jádra, příkon, teplota)
+- zavřením okna se aplikace „minimalizuje“ do lišty; dashboard se otevře z panelu
+- automatická kontrola nových verzí na GitHubu (po spuštění a každých 12 h), instalace jedním
+  kliknutím s ověřením SHA-256; volitelně instalace bez dotazu
+
 **Tok dat**
 - mapa komponent propojených přes fabric + SLC se sdílenou pamětí
 - animované trasy (čtení/zápis) podle naměřeného toku a vytížení

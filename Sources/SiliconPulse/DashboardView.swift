@@ -58,6 +58,40 @@ enum Fmt {
 
 // MARK: - Hlavní dashboard
 
+/// Upozornění na novou verzi (zobrazí se jen, když je k dispozici).
+struct UpdateBanner: View {
+    @State private var updater = Updater.shared
+
+    var body: some View {
+        switch updater.state {
+        case .available(let r):
+            banner {
+                Label("K dispozici je SiliconPulse \(r.version)", systemImage: "arrow.down.circle.fill")
+                Button("Aktualizovat") { Task { await updater.install(r) } }
+                Link("Co je nového", destination: r.page).font(.system(size: 11))
+            }
+        case .downloading, .installing:
+            banner {
+                ProgressView().controlSize(.small)
+                Text(updater.state == .downloading ? "Stahuji aktualizaci…" : "Instaluji, aplikace se za chvíli znovu spustí…")
+            }
+        case .failed(let msg) where msg.contains("součet") || msg.contains("zapisovat") || msg.contains("instalátor"):
+            banner { Label("Aktualizace selhala: \(msg)", systemImage: "exclamationmark.triangle").foregroundStyle(.orange) }
+        default:
+            EmptyView()
+        }
+    }
+
+    private func banner<C: View>(@ViewBuilder _ content: () -> C) -> some View {
+        HStack(spacing: 12) { content() }
+            .font(.system(size: 12))
+            .padding(.horizontal, 14).padding(.vertical, 7)
+            .background(Capsule().fill(Palette.read.opacity(0.12)))
+            .overlay(Capsule().strokeBorder(Palette.read.opacity(0.35)))
+            .padding(.top, 8)
+    }
+}
+
 enum DashboardTab: String, CaseIterable {
     case overview = "Přehled"
     case flow = "Tok dat"
@@ -76,6 +110,8 @@ struct DashboardView: View {
             .labelsHidden()
             .frame(width: 240)
             .padding(.top, 12)
+
+            UpdateBanner()
 
             switch tab {
             case .overview:
@@ -125,7 +161,9 @@ enum Snapshot {
         let monitor = SystemMonitor.shared
         let tab: DashboardTab = args.contains("flow") ? .flow : .overview
         try? await Task.sleep(for: .seconds(5))
-        let content: AnyView = args.contains("badges")
+        let content: AnyView = args.contains("menubar")
+            ? AnyView(MenuBarPanel(monitor: monitor).background(Color(white: 0.16)))
+            : args.contains("badges")
             ? AnyView(HStack(spacing: 30) {
                 ForEach(["Apple M4", "Apple M4 Pro", "Apple M3 Max", "Apple M2 Ultra"], id: \.self) {
                     ChipBadge(brand: $0, activity: 0.6, size: 120)
