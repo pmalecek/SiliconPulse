@@ -63,7 +63,7 @@ extension SystemMonitor {
             FlowLink(id: "p", from: .pCPU, to: .fabric, rate: soc.fabricLink("PCPU"), label: CGPoint(x: 0.22, y: 0.335)),
             FlowLink(id: "e", from: .eCPU, to: .fabric, rate: soc.fabricLink("ECPU"), label: CGPoint(x: 0.405, y: 0.30)),
             FlowLink(id: "g", from: .gpu, to: .fabric, rate: soc.fabricLink("GFX"), label: CGPoint(x: 0.78, y: 0.355)),
-            FlowLink(id: "d", from: .display, to: .fabric, rate: soc.fabricLink("DISP"), label: CGPoint(x: 0.32, y: 0.575)),
+            FlowLink(id: "d", from: .display, to: .fabric, rate: soc.displayLink, label: CGPoint(x: 0.32, y: 0.575)),
             FlowLink(id: "a", from: .ane, to: .fabric, rate: soc.fabricLink("ANE"), label: CGPoint(x: 0.685, y: 0.575)),
             FlowLink(id: "s", from: .ssd, to: .fabric, rate: soc.fabricLink("ANS"), label: CGPoint(x: 0.225, y: 0.68)),
             FlowLink(id: "m", from: .fabric, to: .dram, rate: soc.dramLink, label: CGPoint(x: 0.595, y: 0.69)),
@@ -228,7 +228,7 @@ struct FlowMapView: View {
             }
         case .display:
             NodeBox(title: "Displej", subtitle: "obnova obrazu", symbol: "display", tint: .white) {
-                Text(Fmt.rate(s.fabricLink("DISP").total))
+                Text(Fmt.rate(s.displayLink.total))
                     .font(.system(size: 15, weight: .semibold, design: .monospaced))
                     .contentTransition(.numericText())
             }

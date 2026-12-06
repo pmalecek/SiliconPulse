@@ -77,22 +77,44 @@ struct LinkRate {
 }
 
 extension SoCSnapshot {
-    /// Součet čtení/zápisu daného agenta na úrovni fabricu (kanály „<AGENT> … AF RD/WR“).
-    func fabricLink(_ agent: String) -> LinkRate {
+    /// Patří kanál danému agentovi? Přijímá i očíslované varianty (např. „PCPU0“, „PCPU1“, „ANE0“
+    /// u čipů Pro/Max/Ultra), ale ne jiné agenty se stejným začátkem (např. „DISPEXT0“ pro „DISP“).
+    private static func belongs(_ name: String, to agent: String) -> Bool {
+        guard name.hasPrefix(agent) else { return false }
+        let rest = name.dropFirst(agent.count).drop(while: \.isNumber)
+        return rest.first == " "
+    }
+
+    private func sum(_ agent: String, where match: (String) -> Bool) -> LinkRate {
         var r = LinkRate()
-        for (name, v) in amcRates where name.hasPrefix(agent + " ") && name.contains("AF ") {
+        for (name, v) in amcRates where Self.belongs(name, to: agent) && match(name) {
             if name.hasSuffix(" RD") { r.read += v } else if name.hasSuffix(" WR") { r.write += v }
         }
         return r
     }
 
-    /// Provoz agenta přímo do DRAM (kanály „<AGENT> DCS RD/WR“), tj. co neobsloužila SLC.
-    func dramLink(_ agent: String) -> LinkRate {
-        LinkRate(read: amcRates["\(agent) DCS RD"] ?? 0, write: amcRates["\(agent) DCS WR"] ?? 0)
+    /// Součet čtení/zápisu daného agenta na úrovni fabricu (kanály „<AGENT> … AF RD/WR“).
+    func fabricLink(_ agent: String) -> LinkRate { sum(agent) { $0.contains("AF ") } }
+
+    /// Všechny displeje: vestavěný (DISP) i externí (DISPEXT0, DISPEXT1 …, např. Mac mini / Studio).
+    var displayLink: LinkRate {
+        let a = fabricLink("DISP"), b = fabricLink("DISPEXT")
+        return LinkRate(read: a.read + b.read, write: a.write + b.write)
     }
 
-    /// Provoz mezi fabricem a DRAM.
-    var dramLink: LinkRate { LinkRate(read: amcRates["DCS RD"] ?? 0, write: amcRates["DCS WR"] ?? 0) }
+    /// Provoz agenta přímo do DRAM (kanály „<AGENT> DCS RD/WR“), tj. co neobsloužila SLC.
+    func dramLink(_ agent: String) -> LinkRate { sum(agent) { $0.contains(" DCS ") } }
+
+    /// Provoz mezi fabricem a DRAM (souhrnné kanály „DCS RD/WR“, případně „DCS0 RD“ … za každý řadič).
+    var dramLink: LinkRate {
+        var r = LinkRate()
+        for (name, v) in amcRates {
+            let parts = name.split(separator: " ")
+            guard parts.count == 2, parts[0].hasPrefix("DCS"), parts[0].dropFirst(3).allSatisfy(\.isNumber) else { continue }
+            if parts[1] == "RD" { r.read += v } else if parts[1] == "WR" { r.write += v }
+        }
+        return r
+    }
 }
 
 // MARK: - Sampler
@@ -129,7 +151,7 @@ final class SoCSampler {
             ("CPU Stats", "CPU Core Performance States"),
             ("CPU Stats", "CPU Complex Performance States"),
             ("GPU Stats", "GPU Performance States"),
-            ("AMC Stats", "Perf Counters"),
+            ("AMC Stats", nil),
             ("PMP", "DSID Stats"),
             ("Interrupt Statistics (by index)", "ane 0"),
         ]
@@ -196,7 +218,6 @@ final class SoCSampler {
         let dt = max(now.timeIntervalSince(lastTime), 0.001)
 
         var coreFreq: [Int: Double] = [:]
-        var aneBytes: Int64 = 0
 
         for item in items {
             let ch = item as CFDictionary
@@ -225,10 +246,10 @@ final class SoCSampler {
                 snap.gpuFreq = r.freq
                 snap.gpuActive = r.active
 
-            case ("AMC Stats", "Perf Counters"):
+            case ("AMC Stats", let sub) where sub.contains("Perf"):
+                // Čipy s více paměťovými řadiči hlásí stejné kanály vícekrát → sčítáme.
                 let bytes = max(0, IOReportSimpleGetIntegerValue(ch, 0))
                 snap.amcRates[name, default: 0] += Double(bytes) / dt
-                if name.hasPrefix("ANE NRT AF") { aneBytes += bytes }
 
             case ("PMP", "DSID Stats"):
                 let v = Double(max(0, IOReportSimpleGetIntegerValue(ch, 0))) / dt
@@ -243,7 +264,7 @@ final class SoCSampler {
 
         let coreCount = coreFreq.keys.max().map { $0 + 1 } ?? 0
         snap.coreFreqs = (0..<coreCount).map { coreFreq[$0] ?? 0 }
-        snap.aneBandwidth = Double(aneBytes) / dt
+        snap.aneBandwidth = snap.fabricLink("ANE").total
         snap.aneActivity = min(1, snap.aneBandwidth / Self.aneFullScaleBandwidth)
     }
 
@@ -294,5 +315,78 @@ final class SoCSampler {
         var maxTemp: Float = 0
         for key in tempKeys where smc_read_float(key, &v) == 0 { maxTemp = max(maxTemp, v) }
         snap.socTemp = Double(maxTemp)
+    }
+}
+
+// MARK: - Diagnostika
+
+@_silgen_name("IOReportCopyAllChannels")
+private func IOReportCopyAllChannels(_ a: UInt64, _ b: UInt64) -> Unmanaged<CFMutableDictionary>?
+
+/// `SiliconPulse --diagnose` uloží na plochu přehled skupin a čítačů IOReport.
+/// Slouží k doladění aplikace pro čipy, na kterých nebyla testována.
+/// Obsahuje jen údaje o hardwaru (názvy čítačů a jejich hodnoty), nic osobního.
+enum Diagnostics {
+    static func run() -> URL? {
+        var out = "SiliconPulse – diagnostika\n"
+        out += "Čip: \(sysctlString("machdep.cpu.brand_string") ?? "?")\n"
+        out += "macOS: \(ProcessInfo.processInfo.operatingSystemVersionString)\n"
+        for level in 0..<(sysctlInt("hw.nperflevels") ?? 0) {
+            out += "perflevel\(level): \(sysctlString("hw.perflevel\(level).name") ?? "?") × \(sysctlInt("hw.perflevel\(level).logicalcpu") ?? 0)\n"
+        }
+
+        guard let all = IOReportCopyAllChannels(0, 0)?.takeRetainedValue() else {
+            out += "\nIOReport nevrátil žádné kanály.\n"
+            return write(out)
+        }
+        var subbed: Unmanaged<CFMutableDictionary>?
+        guard let sub = IOReportCreateSubscription(nil, all, &subbed, 0, nil), let channels = subbed?.takeRetainedValue(),
+              let a = IOReportCreateSamples(sub, channels, nil)?.takeRetainedValue() else {
+            out += "\nNepodařilo se přihlásit k odběru IOReport.\n"
+            return write(out)
+        }
+        Thread.sleep(forTimeInterval: 1)
+        guard let b = IOReportCreateSamples(sub, channels, nil)?.takeRetainedValue(),
+              let delta = IOReportCreateSamplesDelta(a, b, nil)?.takeRetainedValue(),
+              let items = (delta as NSDictionary)["IOReportChannels"] as? [NSDictionary] else { return write(out) }
+
+        var groups: [String: Int] = [:]
+        var detail: [String] = []
+        for item in items {
+            let ch = item as CFDictionary
+            let g = IOReportChannelGetGroup(ch)?.takeUnretainedValue() as String? ?? ""
+            let s = IOReportChannelGetSubGroup(ch)?.takeUnretainedValue() as String? ?? ""
+            let n = IOReportChannelGetChannelName(ch)?.takeUnretainedValue() as String? ?? ""
+            let u = IOReportChannelGetUnitLabel(ch)?.takeUnretainedValue() as String? ?? ""
+            groups["\(g) | \(s)", default: 0] += 1
+            let relevant = g.hasPrefix("AMC") || g.hasPrefix("PMP") || g.contains("Fabric")
+                || n.hasSuffix(" RD") || n.hasSuffix(" WR") || n.contains("ANE") || g == "Energy Model"
+            if relevant && !g.hasPrefix("Interrupt") {
+                detail.append("\(g) | \(s) | \(n) | \(u) | \(IOReportSimpleGetIntegerValue(ch, 0))")
+            }
+        }
+        out += "\n== Skupiny IOReport (skupina | podskupina: počet kanálů) ==\n"
+        out += groups.sorted { $0.key < $1.key }.map { "\($0.key): \($0.value)" }.joined(separator: "\n")
+        out += "\n\n== Relevantní kanály (skupina | podskupina | kanál | jednotka | hodnota za 1 s) ==\n"
+        out += detail.sorted().joined(separator: "\n")
+
+        let snap = SoCSampler(eCores: sysctlInt("hw.perflevel1.logicalcpu") ?? 0)
+        Thread.sleep(forTimeInterval: 1)
+        let s = snap.sample()
+        out += "\n\n== Co z toho počítá aplikace ==\n"
+        for agent in ["PCPU", "ECPU", "GFX", "ANE", "DISP", "DISPEXT", "ANS"] {
+            let l = s.fabricLink(agent)
+            out += "\(agent): čtení \(Int(l.read)) B/s, zápis \(Int(l.write)) B/s\n"
+        }
+        out += "DRAM: čtení \(Int(s.dramLink.read)) B/s, zápis \(Int(s.dramLink.write)) B/s\n"
+        out += "SLC: zásahy \(Int(s.slcHits)) B/s, výpadky \(Int(s.slcMisses)) B/s\n"
+        out += "AMC kanálů zachyceno: \(s.amcRates.count)\n"
+        return write(out)
+    }
+
+    private static func write(_ text: String) -> URL? {
+        let url = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Desktop/SiliconPulse-diagnostika.txt")
+        do { try text.write(to: url, atomically: true, encoding: .utf8); return url } catch { return nil }
     }
 }
