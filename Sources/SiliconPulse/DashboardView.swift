@@ -161,6 +161,12 @@ enum Snapshot {
         let monitor = SystemMonitor.shared
         let tab: DashboardTab = args.contains("flow") ? .flow : .overview
         try? await Task.sleep(for: .seconds(5))
+        if args.contains("menulabel") {
+            // Ladění: šířky popisku v liště pro různé hodnoty.
+            for p in [0, 5, 42, 100] { print("popisek \(p) %: šířka \(MenuBarLabel.render(percent: p).size.width) pt") }
+            NSApplication.shared.terminate(nil)
+            return
+        }
         let content: AnyView = args.contains("menubar")
             ? AnyView(MenuBarPanel(monitor: monitor).background(Color(white: 0.16)))
             : args.contains("badges")

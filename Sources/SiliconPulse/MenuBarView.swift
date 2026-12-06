@@ -2,15 +2,31 @@ import SwiftUI
 import AppKit
 
 /// Ikona v systémové nabídce: symbol čipu a aktuální vytížení CPU.
+/// Vykresluje se jako obrázek s pevnou šířkou, aby položka v liště při změně čísla „necestovala“.
 struct MenuBarLabel: View {
     let monitor: SystemMonitor
 
     var body: some View {
-        HStack(spacing: 3) {
-            Image(systemName: "cpu")
-            Text("\(Int((monitor.cpuTotal * 100).rounded())) %")
-                .monospacedDigit()
+        Image(nsImage: Self.render(percent: Int((monitor.cpuTotal * 100).rounded())))
+    }
+
+    @MainActor
+    static func render(percent: Int) -> NSImage {
+        let content = HStack(spacing: 4) {
+            Image(systemName: "cpu").font(.system(size: 13, weight: .medium))
+            Text("\(min(max(percent, 0), 100)) %")
+                .font(.system(size: 12, weight: .medium).monospacedDigit())
+                .frame(width: 38, alignment: .trailing)   // místo pro „100 %“
         }
+        .foregroundStyle(.black)
+        .frame(height: 18)
+        .fixedSize()
+
+        let renderer = ImageRenderer(content: content)
+        renderer.scale = NSScreen.main?.backingScaleFactor ?? 2
+        let image = renderer.nsImage ?? NSImage()
+        image.isTemplate = true   // barvu určí systém (světlá/tmavá lišta)
+        return image
     }
 }
 
