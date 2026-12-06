@@ -4,6 +4,24 @@ Nativní dashboard pro macOS (Apple Silicon), který živě zobrazuje a animuje 
 jádra CPU, GPU, Neural Engine, operační paměť, disk, napájení, teplotu, hierarchii cache
 a tok dat mezi komponentami.
 
+## Snímky
+
+### Tok dat
+Mapa komponent čipu a datových tras přes fabric + SLC (CPU, GPU a Neural Engine pod zátěží):
+
+![Tok dat v čipu](docs/tok-dat.png)
+
+### Přehled
+Jádra CPU s frekvencemi, hierarchie cache, GPU, Neural Engine, paměť, disk, napájení a teplota:
+
+![Přehled](docs/prehled.png)
+
+## Instalace
+
+Stáhněte `SiliconPulse.dmg` z [posledního vydání](https://github.com/pmalecek/SiliconPulse/releases/latest),
+otevřete ho a přetáhněte aplikaci do složky Aplikace. Při prvním spuštění klikněte na aplikaci
+pravým tlačítkem → **Otevřít** (aplikace je podepsaná jen ad-hoc).
+
 ## Funkce
 
 **Přehled**
