@@ -34,10 +34,15 @@ struct ChipInfo {
         case "M4 Pro": 273
         case "M4 Max": cores >= 16 ? 546 : 410
         case "M5": 153
-        default: nil
+        // Řada A (např. MacBook Neo): Apple propustnost neuvádí, viz memoryBandwidthEstimated.
+        case "A18 Pro": 60   // LPDDR5X-7500, 64 bit
+        default: nil         // A19 Pro, A20 Pro a další: zatím bez spolehlivého údaje
         }
         return gbps.map { $0 * 1e9 }
     }
+
+    /// true = propustnost není z technických údajů Apple, ale odvozená z typu paměti.
+    var memoryBandwidthEstimated: Bool { name.replacingOccurrences(of: "Apple ", with: "").hasPrefix("A") }
 
     /// Velikost SLC Apple oficiálně neuvádí; jde o hodnoty z veřejných analýz čipů (nil = neznámo).
     var slcEstimate: Int? {

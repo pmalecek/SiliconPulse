@@ -45,7 +45,8 @@ enum FlowScale {
     static let knownBandwidth: Double? = ChipInfo.load().memoryBandwidth
     /// Pro neznámé čipy měřítko 120 GB/s jen kvůli vizuálu; procenta se pak nezobrazují.
     static let memoryBandwidth = knownBandwidth ?? 120e9
-    static var bandwidthLabel: String { "\(Int((memoryBandwidth / 1e9).rounded())) GB/s" }
+    static let bandwidthEstimated = ChipInfo.load().memoryBandwidthEstimated
+    static var bandwidthLabel: String { (bandwidthEstimated ? "≈ " : "") + "\(Int((memoryBandwidth / 1e9).rounded())) GB/s" }
 
     /// Logaritmické měřítko pro vizuál: 1 MB/s → 0, maximum paměti → 1.
     static func level(_ bytesPerSecond: Double) -> Double {
@@ -57,7 +58,7 @@ enum FlowScale {
         guard knownBandwidth != nil else { return "—" }
         let p = bytesPerSecond / memoryBandwidth * 100
         let s = p < 10 ? String(format: "%.1f", p) : String(format: "%.0f", p)
-        return s.replacingOccurrences(of: ".", with: ",") + " %"
+        return (bandwidthEstimated ? "≈" : "") + s.replacingOccurrences(of: ".", with: ",") + " %"
     }
 }
 
@@ -294,7 +295,7 @@ struct FlowMapView: View {
             }
             Spacer()
             Stat(label: "Paměť celkem", value: Fmt.rate(monitor.soc.dramLink.total), color: Palette.memory, chars: 10)
-            Stat(label: "Vytížení paměti", value: FlowScale.utilization(monitor.soc.dramLink.total), color: Palette.load(monitor.soc.dramLink.total / FlowScale.memoryBandwidth), chars: 6)
+            Stat(label: "Vytížení paměti", value: FlowScale.utilization(monitor.soc.dramLink.total), color: Palette.load(monitor.soc.dramLink.total / FlowScale.memoryBandwidth), chars: 7)
                 .padding(.leading, 20)
         }
     }
