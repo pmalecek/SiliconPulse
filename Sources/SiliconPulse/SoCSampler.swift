@@ -56,6 +56,8 @@ struct SoCSnapshot {
 
     /// Odhad toku displejů z rozlišení (viz DisplayEstimator).
     var displayEstimate = LinkRate()
+    /// Porty připojených displejů („interní“, „HDMI“, „USB-C“ …).
+    var displayPorts: [String] = []
 
     /// Datové toky z paměťového řadiče (AMC Perf Counters), název kanálu → B/s.
     var amcRates: [String: Double] = [:]
@@ -317,6 +319,7 @@ final class SoCSampler {
         snap.coreFreqs = (0..<coreCount).map { coreFreq[$0] ?? 0 }
         snap.aneBandwidth = snap.fabricLink("ANE").total
         snap.displayEstimate = DisplayEstimator.estimate()
+        snap.displayPorts = DisplayPorts.current()
         snap.aneActivity = min(1, snap.aneBandwidth / Self.aneFullScaleBandwidth)
     }
 
@@ -477,6 +480,8 @@ enum Diagnostics {
         }
         out += "Displeje: naměřeno \(Int(s.measuredDisplayLink.total)) B/s, odhad z rozlišení \(Int(s.displayEstimate.total)) B/s\n"
         out += DisplayEstimator.describe()
+        out += "Porty displejů: \(DisplayPorts.read().map(\.port).joined(separator: ", "))\n"
+        out += DisplayPorts.read().map { "  framebuffer: \($0.raw)\n" }.joined()
         out += "DRAM: čtení \(Int(s.dramLink.read)) B/s, zápis \(Int(s.dramLink.write)) B/s\n"
         out += "SLC: zásahy \(Int(s.slcHits)) B/s, výpadky \(Int(s.slcMisses)) B/s, úspěšnost \(Int(s.slcHitRate * 100)) %\(s.slcEstimated ? " (odhad)" : "")\n"
         out += "Zdroj toků: \(s.bandwidthFromHistograms ? "histogramy PMP" : "čítače AMC")\n"
@@ -530,5 +535,56 @@ enum DisplayEstimator {
             return Mode(width: m.pixelWidth, height: m.pixelHeight, hz: m.refreshRate > 0 ? m.refreshRate : 60,
                         builtin: CGDisplayIsBuiltin(id) != 0)
         }
+    }
+}
+
+
+// MARK: - Port displeje
+
+/// Přes jaký port je displej připojen. Čte framebuffery (IOMobileFramebufferShim): bez „external“ jde o
+/// vestavěný panel, u externích určuje port slovník „Transport“ (Downstream HDMI / DP).
+enum DisplayPorts {
+    struct Info { let port: String; let raw: String }
+
+    private static var cache: (time: Date, ports: [String])?
+
+    /// Výsledek se obnovuje nejvýš jednou za 5 s (registr se mění jen při připojení displeje).
+    static func current() -> [String] {
+        if let c = cache, Date().timeIntervalSince(c.time) < 5 { return c.ports }
+        let ports = read().map(\.port)
+        cache = (Date(), ports)
+        return ports
+    }
+
+    static func read() -> [Info] {
+        var iterator: io_iterator_t = 0
+        guard IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("IOMobileFramebufferShim"), &iterator) == KERN_SUCCESS else { return [] }
+        defer { IOObjectRelease(iterator) }
+        var result: [Info] = []
+        while case let service = IOIteratorNext(iterator), service != 0 {
+            defer { IOObjectRelease(service) }
+            var props: Unmanaged<CFMutableDictionary>?
+            guard IORegistryEntryCreateCFProperties(service, &props, kCFAllocatorDefault, 0) == KERN_SUCCESS,
+                  let d = props?.takeRetainedValue() as? [String: Any] else { continue }
+            // Jen framebuffery s připojeným displejem.
+            guard d["DisplayAttributes"] != nil else { continue }
+            let external = (d["external"] as? Bool) ?? false
+            let transport = d["Transport"] as? [String: Any]
+            let down = (transport?["Downstream"] as? String) ?? ""
+            let up = (transport?["Upstream"] as? String) ?? ""
+            let port: String
+            if !external { port = "interní" }
+            else if down.uppercased().contains("HDMI") { port = "HDMI" }
+            else if down.uppercased().contains("DP") || up.uppercased().contains("DP") { port = "USB-C / Thunderbolt" }
+            else if !down.isEmpty { port = down }
+            else { port = "externí" }
+            // Pro diagnostiku: všechny krátké vlastnosti framebufferu (hledáme verzi HDMI / rychlost linky).
+            let extra = d.keys.sorted().compactMap { k -> String? in
+                let v = "\(d[k]!)".replacingOccurrences(of: "\n", with: " ")
+                return v.count <= 300 ? "\(k)=\(v)" : "\(k)=(\(v.count) znaků)"
+            }.joined(separator: "\n    ")
+            result.append(Info(port: port, raw: "external=\(external) Transport=\(transport.map { "\($0)" } ?? "—")\n    \(extra)"))
+        }
+        return result
     }
 }

@@ -233,9 +233,15 @@ struct FlowMapView: View {
             }
         case .display:
             NodeBox(title: "Displej", subtitle: s.displayEstimated ? "odhad z rozlišení" : "obnova obrazu", symbol: "display", tint: .white) {
-                Text((s.displayEstimated ? "≈ " : "") + Fmt.rate(s.displayLink.total))
-                    .font(.system(size: 15, weight: .semibold, design: .monospaced))
-                    .contentTransition(.numericText())
+                VStack(alignment: .leading, spacing: 4) {
+                    Text((s.displayEstimated ? "≈ " : "") + Fmt.rate(s.displayLink.total))
+                        .font(.system(size: 15, weight: .semibold, design: .monospaced))
+                        .contentTransition(.numericText())
+                    if !s.displayPorts.isEmpty {
+                        Label(s.displayPorts.joined(separator: " + "), systemImage: "cable.connector")
+                            .font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                }
             }
         case .ssd:
             NodeBox(title: "SSD", subtitle: "\(Fmt.percent(monitor.disk.total > 0 ? Double(monitor.disk.used) / Double(monitor.disk.total) : 0)) plný", symbol: "internaldrive", tint: Palette.read) {
