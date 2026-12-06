@@ -54,11 +54,11 @@ struct GPUCard: View {
 
     var body: some View {
         let s = monitor.soc
-        Card(title: "Grafika", symbol: "cube.transparent", accent: Palette.gpu) {
+        Card(title: L("Grafika", "Graphics"), symbol: "cube.transparent", accent: Palette.gpu) {
             HStack(alignment: .firstTextBaseline) {
                 Text(Fmt.percent(s.gpuUtilization)).font(.system(size: 28, weight: .bold, design: .rounded))
                     .contentTransition(.numericText())
-                Text("\(monitor.chip.gpuCores) jader").foregroundStyle(.secondary)
+                Text("\(monitor.chip.gpuCores) \(L("jader", "cores"))").foregroundStyle(.secondary)
                 Spacer()
                 Text(Fmt.freq(s.gpuFreq)).font(.system(size: 13, weight: .semibold, design: .monospaced))
                     .foregroundStyle(Palette.gpu)
@@ -68,11 +68,11 @@ struct GPUCard: View {
                 GridRow {
                     Stat(label: "Renderer", value: Fmt.percent(s.gpuRenderer), color: Palette.gpu)
                     Stat(label: "Tiler", value: Fmt.percent(s.gpuTiler), color: Palette.gpu)
-                    Stat(label: "Příkon", value: Fmt.watts(s.gpuPower), color: Palette.power)
+                    Stat(label: L("Příkon", "Power"), value: Fmt.watts(s.gpuPower), color: Palette.power)
                 }
                 GridRow {
-                    Stat(label: "Aktivní čas", value: Fmt.percent(s.gpuActive))
-                    Stat(label: "Paměť GPU", value: Fmt.bytes(s.gpuMemory))
+                    Stat(label: L("Aktivní čas", "Active time"), value: Fmt.percent(s.gpuActive))
+                    Stat(label: L("Paměť GPU", "GPU memory"), value: Fmt.bytes(s.gpuMemory))
                     Color.clear.frame(height: 1)
                 }
             }
@@ -93,20 +93,20 @@ struct ANECard: View {
             HStack(alignment: .firstTextBaseline) {
                 Text(Fmt.percent(s.aneActivity)).font(.system(size: 28, weight: .bold, design: .rounded))
                     .contentTransition(.numericText())
-                Text("\(monitor.chip.aneCores) jader").foregroundStyle(.secondary)
+                Text("\(monitor.chip.aneCores) \(L("jader", "cores"))").foregroundStyle(.secondary)
                 Spacer()
-                Text(s.aneActivity > 0.005 ? "aktivní" : "v klidu")
+                Text(s.aneActivity > 0.005 ? L("aktivní", "active") : L("v klidu", "idle"))
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(s.aneActivity > 0.005 ? Palette.ane : .secondary)
             }
             PulseGrid(count: monitor.chip.aneCores, columns: 8, level: s.aneActivity, color: Palette.ane)
             Grid(alignment: .leading, horizontalSpacing: 20, verticalSpacing: 8) {
                 GridRow {
-                    Stat(label: "Datový tok", value: Fmt.rate(s.aneBandwidth), color: Palette.ane)
-                    Stat(label: "Přerušení", value: "\(Int(s.aneInterrupts.rounded()))/s")
+                    Stat(label: L("Datový tok", "Bandwidth"), value: Fmt.rate(s.aneBandwidth), color: Palette.ane)
+                    Stat(label: L("Přerušení", "Interrupts"), value: "\(Int(s.aneInterrupts.rounded()))/s")
                 }
             }
-            Text("Aktivita je odhad z datového toku ANE ↔ paměť (100 % ≈ \(Int(SoCSampler.aneFullScaleBandwidth / 1e9)) GB/s); macOS přímé vytížení nezveřejňuje.")
+            Text(L("Aktivita je odhad z datového toku ANE ↔ paměť (100 % ≈ \(Int(SoCSampler.aneFullScaleBandwidth / 1e9)) GB/s); macOS přímé vytížení nezveřejňuje.", "Activity is estimated from ANE ↔ memory traffic (100 % ≈ \(Int(SoCSampler.aneFullScaleBandwidth / 1e9)) GB/s); macOS does not expose direct utilization."))
                 .font(.system(size: 10))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -123,18 +123,18 @@ struct PowerCard: View {
 
     var body: some View {
         let s = monitor.soc
-        Card(title: "Napájení a teplota", symbol: "bolt.fill", accent: Palette.power) {
+        Card(title: L("Napájení a teplota", "Power and temperature"), symbol: "bolt.fill", accent: Palette.power) {
             HStack(alignment: .center, spacing: 28) {
                 VStack(alignment: .leading, spacing: 10) {
-                    Stat(label: "Celý systém", value: Fmt.watts(s.systemPower), color: Palette.power)
-                    Stat(label: "Čip (SoC)", value: Fmt.watts(s.socPower), color: Palette.pCore)
-                    Stat(label: "Z toho GPU", value: Fmt.watts(s.gpuPower), color: Palette.gpu)
-                    Stat(label: "Teplota čipu", value: Fmt.temp(s.socTemp), color: tempColor(s.socTemp))
+                    Stat(label: L("Celý systém", "Whole system"), value: Fmt.watts(s.systemPower), color: Palette.power)
+                    Stat(label: L("Čip (SoC)", "Chip (SoC)"), value: Fmt.watts(s.socPower), color: Palette.pCore)
+                    Stat(label: L("Z toho GPU", "of which GPU"), value: Fmt.watts(s.gpuPower), color: Palette.gpu)
+                    Stat(label: L("Teplota čipu", "Chip temperature"), value: Fmt.temp(s.socTemp), color: tempColor(s.socTemp))
                 }
                 .frame(width: 140, alignment: .leading)
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 14) {
-                        legend("Systém", Palette.power)
+                        legend(L("Systém", "System"), Palette.power)
                         legend("SoC", Palette.pCore)
                         legend("GPU", Palette.gpu)
                     }

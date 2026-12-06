@@ -45,8 +45,10 @@ struct MenuBarPanel: View {
                     Text(monitor.chip.name).font(.system(size: 15, weight: .bold, design: .rounded))
                     Text("\(Fmt.watts(s.systemPower)) · \(Fmt.temp(s.socTemp))")
                         .font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
+                        .lineLimit(1).fixedSize()
                 }
                 Spacer()
+                LanguageToggle(compact: true)
             }
 
             VStack(spacing: 7) {
@@ -69,10 +71,10 @@ struct MenuBarPanel: View {
             Divider()
 
             HStack {
-                Button("Otevřít dashboard") { showDashboard() }
+                Button(L("Otevřít dashboard", "Open dashboard")) { showDashboard() }
                     .keyboardShortcut("d")
                 Spacer()
-                Button("Ukončit") { NSApp.terminate(nil) }
+                Button(L("Ukončit", "Quit")) { NSApp.terminate(nil) }
                     .keyboardShortcut("q")
             }
         }
@@ -85,38 +87,38 @@ struct MenuBarPanel: View {
         switch updater.state {
         case .available(let r):
             HStack {
-                Label("Nová verze \(r.version)", systemImage: "arrow.down.circle.fill").foregroundStyle(Palette.read)
+                Label(L("Nová verze \(r.version)", "New version \(r.version)"), systemImage: "arrow.down.circle.fill").foregroundStyle(Palette.read)
                 Spacer()
-                Button("Aktualizovat") { Task { await updater.install(r) } }
+                Button(L("Aktualizovat", "Update")) { Task { await updater.install(r) } }
                     .controlSize(.small)
             }
             .font(.system(size: 12))
         case .downloading, .installing:
             HStack(spacing: 8) {
                 ProgressView().controlSize(.small)
-                Text(updater.state == .downloading ? "Stahuji aktualizaci…" : "Instaluji…").font(.system(size: 12))
+                Text(updater.state == .downloading ? L("Stahuji aktualizaci…", "Downloading update…") : L("Instaluji…", "Installing…")).font(.system(size: 12))
             }
         case .failed(let msg):
             HStack {
                 Label(msg, systemImage: "exclamationmark.triangle").font(.system(size: 11)).foregroundStyle(.orange)
                     .lineLimit(2)
                 Spacer()
-                Button("Znovu") { Task { await updater.check() } }
+                Button(L("Znovu", "Retry")) { Task { await updater.check() } }
             }
         default:
             HStack {
-                Text("Verze \(Updater.currentVersion)\(updater.state == .upToDate ? " · aktuální" : "")")
+                Text("\(L("Verze", "Version")) \(Updater.currentVersion)\(updater.state == .upToDate ? L(" · aktuální", " · up to date") : "")")
                     .font(.system(size: 11)).foregroundStyle(.secondary)
                 Spacer()
-                Button(updater.state == .checking ? "Kontroluji…" : "Zkontrolovat aktualizace") {
+                Button(updater.state == .checking ? L("Kontroluji…", "Checking…") : L("Zkontrolovat aktualizace", "Check for updates")) {
                     Task { await updater.check() }
                 }
                 .disabled(updater.state == .checking)
                 .controlSize(.small)
             }
         }
-        Toggle("Kontrolovat automaticky", isOn: $updater.autoCheck).font(.system(size: 11))
-        Toggle("Instalovat bez dotazu", isOn: $updater.autoInstall).font(.system(size: 11))
+        Toggle(L("Kontrolovat automaticky", "Check automatically"), isOn: $updater.autoCheck).font(.system(size: 11))
+        Toggle(L("Instalovat bez dotazu", "Install without asking"), isOn: $updater.autoInstall).font(.system(size: 11))
             .disabled(!updater.autoCheck)
     }
 

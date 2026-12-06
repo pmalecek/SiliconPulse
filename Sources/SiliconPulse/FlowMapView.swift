@@ -58,7 +58,7 @@ enum FlowScale {
         guard knownBandwidth != nil else { return "—" }
         let p = bytesPerSecond / memoryBandwidth * 100
         let s = p < 10 ? String(format: "%.1f", p) : String(format: "%.0f", p)
-        return (bandwidthEstimated ? "≈" : "") + s.replacingOccurrences(of: ".", with: ",") + " %"
+        return (bandwidthEstimated ? "≈" : "") + localizedDecimal(s) + " %"
     }
 }
 
@@ -216,11 +216,11 @@ struct FlowMapView: View {
         let s = monitor.soc
         switch node {
         case .pCPU:
-            NodeBox(title: "P-jádra CPU", subtitle: Fmt.freq(s.pClusterFreq), symbol: "cpu", tint: Palette.pCore) {
+            NodeBox(title: L("P-jádra CPU", "CPU P-cores"), subtitle: Fmt.freq(s.pClusterFreq), symbol: "cpu", tint: Palette.pCore) {
                 CoreBars(loads: monitor.pCoreLoads, tint: Palette.pCore)
             }
         case .eCPU:
-            NodeBox(title: "E-jádra CPU", subtitle: Fmt.freq(s.eClusterFreq), symbol: "cpu", tint: Palette.eCore) {
+            NodeBox(title: L("E-jádra CPU", "CPU E-cores"), subtitle: Fmt.freq(s.eClusterFreq), symbol: "cpu", tint: Palette.eCore) {
                 CoreBars(loads: monitor.eCoreLoads, tint: Palette.eCore)
             }
         case .gpu:
@@ -232,19 +232,19 @@ struct FlowMapView: View {
                 PulseGrid(count: monitor.chip.aneCores, columns: 8, level: s.aneActivity, color: Palette.ane, cellHeight: 22)
             }
         case .display:
-            NodeBox(title: "Displej", subtitle: s.displayEstimated ? "odhad z rozlišení" : "obnova obrazu", symbol: "display", tint: .white) {
+            NodeBox(title: L("Displej", "Display"), subtitle: s.displayEstimated ? L("odhad z rozlišení", "estimated from resolution") : L("obnova obrazu", "screen refresh"), symbol: "display", tint: .white) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text((s.displayEstimated ? "≈ " : "") + Fmt.rate(s.displayLink.total))
                         .font(.system(size: 15, weight: .semibold, design: .monospaced))
                         .contentTransition(.numericText())
                     if !s.displayPorts.isEmpty {
-                        Label(s.displayPorts.joined(separator: " + "), systemImage: "cable.connector")
+                        Label(s.displayPorts.map { $0 == "interní" ? L("interní", "internal") : $0 == "externí" ? L("externí", "external") : $0 }.joined(separator: " + "), systemImage: "cable.connector")
                             .font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
                     }
                 }
             }
         case .ssd:
-            NodeBox(title: "SSD", subtitle: "\(Fmt.percent(monitor.disk.total > 0 ? Double(monitor.disk.used) / Double(monitor.disk.total) : 0)) plný", symbol: "internaldrive", tint: Palette.read) {
+            NodeBox(title: "SSD", subtitle: "\(Fmt.percent(monitor.disk.total > 0 ? Double(monitor.disk.used) / Double(monitor.disk.total) : 0)) \(L("plný", "full"))", symbol: "internaldrive", tint: Palette.read) {
                 HStack(spacing: 12) {
                     Text("R \(Fmt.rate(monitor.disk.readPerSec))").foregroundStyle(Palette.read)
                     Text("W \(Fmt.rate(monitor.disk.writePerSec))").foregroundStyle(Palette.write)
@@ -253,13 +253,13 @@ struct FlowMapView: View {
             }
         case .fabric:
             let total = monitor.flowLinks.filter { $0.to == .fabric }.reduce(0) { $0 + $1.rate.total }
-            NodeBox(title: "Fabric + SLC", subtitle: "sběrnice", symbol: "point.3.connected.trianglepath.dotted", tint: Palette.power, glow: FlowScale.level(total)) {
+            NodeBox(title: "Fabric + SLC", subtitle: L("sběrnice", "interconnect"), symbol: "point.3.connected.trianglepath.dotted", tint: Palette.power, glow: FlowScale.level(total)) {
                 HStack(alignment: .firstTextBaseline) {
                     Text(Fmt.rate(total))
                         .font(.system(size: 17, weight: .bold, design: .monospaced))
                         .foregroundStyle(Palette.power)
                     Spacer()
-                    Text("SLC zásahy \(s.slcEstimated ? "≈ " : "")\(Fmt.percent(s.slcHitRate))")
+                    Text("\(L("SLC zásahy", "SLC hits")) \(s.slcEstimated ? "≈ " : "")\(Fmt.percent(s.slcHitRate))")
                         .font(.system(size: 10, weight: .medium, design: .monospaced))
                         .foregroundStyle(.secondary)
                 }
@@ -268,7 +268,7 @@ struct FlowMapView: View {
         case .dram:
             let m = monitor.memory
             let dram = s.dramLink.total
-            NodeBox(title: "Unifikovaná paměť", subtitle: Fmt.bytes(m.total), symbol: "memorychip", tint: Palette.memory, glow: FlowScale.level(dram)) {
+            NodeBox(title: L("Unifikovaná paměť", "Unified memory"), subtitle: Fmt.bytes(m.total), symbol: "memorychip", tint: Palette.memory, glow: FlowScale.level(dram)) {
                 VStack(alignment: .leading, spacing: 6) {
                     GeometryReader { g in
                         ZStack(alignment: .leading) {
@@ -280,9 +280,9 @@ struct FlowMapView: View {
                     .frame(height: 8)
                     .animation(.easeInOut(duration: 0.8), value: m.used)
                     HStack {
-                        Text("\(Fmt.bytes(m.used)) využito")
+                        Text(L("\(Fmt.bytes(m.used)) využito", "\(Fmt.bytes(m.used)) used"))
                         Spacer()
-                        Text(FlowScale.knownBandwidth == nil ? Fmt.rate(dram) : "\(Fmt.rate(dram)) z \(FlowScale.bandwidthLabel)").foregroundStyle(Palette.memory)
+                        Text(FlowScale.knownBandwidth == nil ? Fmt.rate(dram) : "\(Fmt.rate(dram)) \(L("z", "of")) \(FlowScale.bandwidthLabel)").foregroundStyle(Palette.memory)
                     }
                     .font(.system(size: 11, weight: .medium, design: .monospaced))
                 }
@@ -295,30 +295,30 @@ struct FlowMapView: View {
     private var header: some View {
         HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Tok dat v čipu").font(.system(size: 26, weight: .bold, design: .rounded))
-                Text("Kdo právě čte a zapisuje do sdílené paměti, jakou rychlostí a jak vytížené jsou trasy")
+                Text(L("Tok dat v čipu", "Data flow in the chip")).font(.system(size: 26, weight: .bold, design: .rounded))
+                Text(L("Kdo právě čte a zapisuje do sdílené paměti, jakou rychlostí a jak vytížené jsou trasy", "Who is reading and writing shared memory right now, how fast, and how busy the paths are"))
                     .font(.system(size: 12)).foregroundStyle(.secondary)
             }
             Spacer()
-            Stat(label: "Paměť celkem", value: Fmt.rate(monitor.soc.dramLink.total), color: Palette.memory, chars: 10)
-            Stat(label: "Vytížení paměti", value: FlowScale.utilization(monitor.soc.dramLink.total), color: Palette.load(monitor.soc.dramLink.total / FlowScale.memoryBandwidth), chars: 7)
+            Stat(label: L("Paměť celkem", "Memory total"), value: Fmt.rate(monitor.soc.dramLink.total), color: Palette.memory, chars: 10)
+            Stat(label: L("Vytížení paměti", "Memory load"), value: FlowScale.utilization(monitor.soc.dramLink.total), color: Palette.load(monitor.soc.dramLink.total / FlowScale.memoryBandwidth), chars: 7)
                 .padding(.leading, 20)
         }
     }
 
     private var footer: some View {
         HStack(alignment: .top, spacing: 22) {
-            legendDot(FlowColors.read, "čtení: paměť → komponenta")
-            legendDot(FlowColors.write, "zápis: komponenta → paměť")
+            legendDot(FlowColors.read, L("čtení: paměť → komponenta", "read: memory → component"))
+            legendDot(FlowColors.write, L("zápis: komponenta → paměť", "write: component → memory"))
             HStack(spacing: 6) {
                 LinearGradient(colors: [Palette.load(0), Palette.load(0.5), Palette.load(1)], startPoint: .leading, endPoint: .trailing)
                     .frame(width: 60, height: 6).clipShape(Capsule())
-                Text("vytížení trasy (log. měřítko, 1 MB/s → \(FlowScale.bandwidthLabel))")
+                Text(L("vytížení trasy (log. měřítko, 1 MB/s → \(FlowScale.bandwidthLabel))", "path load (log scale, 1 MB/s → \(FlowScale.bandwidthLabel))"))
             }
             Spacer()
-            Text("Komponenty Apple Silicon si data nepředávají napřímo: sdílejí jednu paměť přes fabric. " + (monitor.soc.bandwidthFromHistograms
-                 ? "Tento čip nemá přímé čítače toku; hodnoty jsou odhad z histogramů řadiče výkonu (± 10 %, u malých toků víc)."
-                 : "Údaje jsou z čítačů paměťového řadiče."))
+            Text(L("Komponenty Apple Silicon si data nepředávají napřímo: sdílejí jednu paměť přes fabric. ", "Apple Silicon components don’t pass data directly: they share one memory over the fabric. ") + (monitor.soc.bandwidthFromHistograms
+                 ? L("Tento čip nemá přímé čítače toku; hodnoty jsou odhad z histogramů řadiče výkonu (± 10 %, u malých toků víc).", "This chip has no direct traffic counters; values are estimated from power-manager histograms (± 10 %, more for small flows).")
+                 : L("Údaje jsou z čítačů paměťového řadiče.", "Values come from memory-controller counters.")))
                 .multilineTextAlignment(.trailing)
                 .frame(maxWidth: 360, alignment: .trailing)
         }
@@ -398,7 +398,7 @@ struct LinkLabel: View {
                 Circle().fill(FlowColors.write).frame(width: 6, height: 6)
                 Text(Fmt.rate(rate.write))
             }
-            Text("vytížení \(FlowScale.utilization(rate.total))")
+            Text("\(L("vytížení", "load")) \(FlowScale.utilization(rate.total))")
                 .foregroundStyle(Palette.load(FlowScale.level(rate.total)))
         }
         .font(.system(size: 10, weight: .medium, design: .monospaced))

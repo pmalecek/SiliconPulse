@@ -29,17 +29,17 @@ enum Fmt {
     static func percent(_ v: Double) -> String { "\(Int((v * 100).rounded())) %" }
 
     static func bytes(_ v: UInt64, style: ByteCountFormatter.CountStyle = .memory) -> String {
-        ByteCountFormatter.string(fromByteCount: Int64(clamping: v), countStyle: style)
+        localizedDecimal(ByteCountFormatter.string(fromByteCount: Int64(clamping: v), countStyle: style))
     }
 
     static func freq(_ mhz: Double) -> String {
         if mhz <= 0 { return "—" }
         if mhz < 1000 { return "\(Int(mhz.rounded())) MHz" }
-        return String(format: "%.2f GHz", mhz / 1000).replacingOccurrences(of: ".", with: ",")
+        return localizedDecimal(String(format: "%.2f GHz", mhz / 1000))
     }
 
     static func watts(_ w: Double) -> String {
-        String(format: w < 10 ? "%.2f W" : "%.1f W", w).replacingOccurrences(of: ".", with: ",")
+        localizedDecimal(String(format: w < 10 ? "%.2f W" : "%.1f W", w))
     }
 
     static func temp(_ c: Double) -> String { c > 0 ? "\(Int(c.rounded())) °C" : "—" }
@@ -52,7 +52,7 @@ enum Fmt {
     }()
 
     static func rate(_ v: Double) -> String {
-        v < 1000 ? "0 kB/s" : rateFormatter.string(fromByteCount: Int64(v)) + "/s"
+        v < 1000 ? "0 kB/s" : localizedDecimal(rateFormatter.string(fromByteCount: Int64(v))) + "/s"
     }
 }
 
@@ -66,17 +66,17 @@ struct UpdateBanner: View {
         switch updater.state {
         case .available(let r):
             banner {
-                Label("K dispozici je SiliconPulse \(r.version)", systemImage: "arrow.down.circle.fill")
-                Button("Aktualizovat") { Task { await updater.install(r) } }
-                Link("Co je nového", destination: r.page).font(.system(size: 11))
+                Label(L("K dispozici je SiliconPulse \(r.version)", "SiliconPulse \(r.version) is available"), systemImage: "arrow.down.circle.fill")
+                Button(L("Aktualizovat", "Update")) { Task { await updater.install(r) } }
+                Link(L("Co je nového", "What’s new"), destination: r.page).font(.system(size: 11))
             }
         case .downloading, .installing:
             banner {
                 ProgressView().controlSize(.small)
-                Text(updater.state == .downloading ? "Stahuji aktualizaci…" : "Instaluji, aplikace se za chvíli znovu spustí…")
+                Text(updater.state == .downloading ? L("Stahuji aktualizaci…", "Downloading update…") : L("Instaluji, aplikace se za chvíli znovu spustí…", "Installing, the app will restart shortly…"))
             }
-        case .failed(let msg) where msg.contains("součet") || msg.contains("zapisovat") || msg.contains("instalátor"):
-            banner { Label("Aktualizace selhala: \(msg)", systemImage: "exclamationmark.triangle").foregroundStyle(.orange) }
+        case .failed(let msg) where Updater.isInstallError(msg):
+            banner { Label(L("Aktualizace selhala: \(msg)", "Update failed: \(msg)"), systemImage: "exclamationmark.triangle").foregroundStyle(.orange) }
         default:
             EmptyView()
         }
@@ -93,8 +93,9 @@ struct UpdateBanner: View {
 }
 
 enum DashboardTab: String, CaseIterable {
-    case overview = "Přehled"
-    case flow = "Tok dat"
+    case overview, flow
+
+    var title: String { self == .overview ? L("Přehled", "Overview") : L("Tok dat", "Data flow") }
 }
 
 struct DashboardView: View {
@@ -104,11 +105,13 @@ struct DashboardView: View {
     var body: some View {
         VStack(spacing: 0) {
             Picker("", selection: $tab.animation(.easeInOut(duration: 0.25))) {
-                ForEach(DashboardTab.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                ForEach(DashboardTab.allCases, id: \.self) { Text($0.title).tag($0) }
             }
             .pickerStyle(.segmented)
             .labelsHidden()
             .frame(width: 240)
+            .frame(maxWidth: .infinity)
+            .overlay(alignment: .trailing) { LanguageToggle().padding(.trailing, 20) }
             .padding(.top, 12)
 
             UpdateBanner()
@@ -302,7 +305,7 @@ struct HeaderView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(monitor.chip.name)
                     .font(.system(size: 30, weight: .bold, design: .rounded))
-                Text("\(monitor.chip.pCores)P + \(monitor.chip.eCores)E CPU · \(monitor.chip.gpuCores) GPU jader · \(Fmt.bytes(monitor.chip.memoryBytes)) unifikované paměti")
+                Text("\(monitor.chip.pCores)P + \(monitor.chip.eCores)E CPU · \(monitor.chip.gpuCores) GPU \(L("jader", "cores")) · \(Fmt.bytes(monitor.chip.memoryBytes)) \(L("unifikované paměti", "unified memory"))")
                     .font(.system(size: 13))
                     .foregroundStyle(.secondary)
             }
@@ -312,7 +315,7 @@ struct HeaderView: View {
                 Stat(label: "GPU", value: Fmt.percent(monitor.soc.gpuUtilization), color: Palette.gpu, chars: 5)
                 Stat(label: "ANE", value: Fmt.percent(monitor.soc.aneActivity), color: Palette.ane, chars: 5)
                 Stat(label: "RAM", value: Fmt.bytes(monitor.memory.used), color: Palette.memory, chars: 8)
-                Stat(label: "Příkon", value: Fmt.watts(monitor.soc.systemPower), color: Palette.power, chars: 6)
+                Stat(label: L("Příkon", "Power"), value: Fmt.watts(monitor.soc.systemPower), color: Palette.power, chars: 6)
                 Stat(label: "Disk I/O", value: Fmt.rate(monitor.disk.readPerSec + monitor.disk.writePerSec), color: Palette.read, chars: 10)
                 ChipBadge(brand: monitor.chip.name, activity: monitor.cpuTotal)
             }
@@ -382,16 +385,16 @@ struct CPUCard: View {
 
     var body: some View {
         let chip = monitor.chip
-        Card(title: "Procesor", symbol: "cpu", accent: Palette.pCore) {
+        Card(title: L("Procesor", "Processor"), symbol: "cpu", accent: Palette.pCore) {
             HStack(alignment: .top, spacing: 28) {
-                CoreCluster(title: "Výkonná jádra", detail: "\(chip.pCores)× · L2 \(Fmt.bytes(UInt64(chip.pL2)))",
+                CoreCluster(title: L("Výkonná jádra", "Performance cores"), detail: "\(chip.pCores)× · L2 \(Fmt.bytes(UInt64(chip.pL2)))",
                             loads: monitor.pCoreLoads, freqs: monitor.pCoreFreqs, firstIndex: chip.eCores, tint: Palette.pCore)
-                CoreCluster(title: "Úsporná jádra", detail: "\(chip.eCores)× · L2 \(Fmt.bytes(UInt64(chip.eL2)))",
+                CoreCluster(title: L("Úsporná jádra", "Efficiency cores"), detail: "\(chip.eCores)× · L2 \(Fmt.bytes(UInt64(chip.eL2)))",
                             loads: monitor.eCoreLoads, freqs: monitor.eCoreFreqs, firstIndex: 0, tint: Palette.eCore)
             }
             HStack(alignment: .bottom, spacing: 20) {
                 VStack(alignment: .leading, spacing: 10) {
-                    Stat(label: "Celkem", value: Fmt.percent(monitor.cpuTotal), color: Palette.load(monitor.cpuTotal))
+                    Stat(label: L("Celkem", "Total"), value: Fmt.percent(monitor.cpuTotal), color: Palette.load(monitor.cpuTotal))
                     Stat(label: "P-cluster", value: "\(Fmt.percent(monitor.pHistory.points.last?.value ?? 0)) · \(Fmt.freq(monitor.soc.pClusterFreq))", color: Palette.pCore)
                     Stat(label: "E-cluster", value: "\(Fmt.percent(monitor.eHistory.points.last?.value ?? 0)) · \(Fmt.freq(monitor.soc.eClusterFreq))", color: Palette.eCore)
                 }
@@ -411,20 +414,20 @@ struct MemoryCard: View {
 
     private var pressure: (String, Color) {
         switch monitor.memory.pressureLevel {
-        case 4: ("Kritický", .red)
-        case 2: ("Zvýšený", .yellow)
-        default: ("Normální", .green)
+        case 4: (L("Kritický", "Critical"), .red)
+        case 2: (L("Zvýšený", "Elevated"), .yellow)
+        default: (L("Normální", "Normal"), .green)
         }
     }
 
     var body: some View {
         let m = monitor.memory
         let total = Double(max(m.total, 1))
-        Card(title: "Operační paměť", symbol: "memorychip", accent: Palette.memory) {
+        Card(title: L("Operační paměť", "Memory"), symbol: "memorychip", accent: Palette.memory) {
             HStack(alignment: .firstTextBaseline) {
                 Text(Fmt.bytes(m.used)).font(.system(size: 28, weight: .bold, design: .rounded))
                     .contentTransition(.numericText())
-                Text("z \(Fmt.bytes(m.total))").foregroundStyle(.secondary)
+                Text(L("z \(Fmt.bytes(m.total))", "of \(Fmt.bytes(m.total))")).foregroundStyle(.secondary)
                 Spacer()
                 Label(pressure.0, systemImage: "gauge.with.dots.needle.33percent")
                     .font(.system(size: 12, weight: .medium))
@@ -447,14 +450,14 @@ struct MemoryCard: View {
 
             Grid(alignment: .leading, horizontalSpacing: 24, verticalSpacing: 8) {
                 GridRow {
-                    Stat(label: "Aplikace", value: Fmt.bytes(m.app), color: Palette.memory)
+                    Stat(label: L("Aplikace", "App"), value: Fmt.bytes(m.app), color: Palette.memory)
                     Stat(label: "Wired", value: Fmt.bytes(m.wired), color: Palette.wired)
-                    Stat(label: "Komprimováno", value: Fmt.bytes(m.compressed), color: Palette.compressed)
+                    Stat(label: L("Komprimováno", "Compressed"), value: Fmt.bytes(m.compressed), color: Palette.compressed)
                 }
                 GridRow {
                     Stat(label: "Cache", value: Fmt.bytes(m.cached))
                     Stat(label: "Swap", value: "\(Fmt.bytes(m.swapUsed)) / \(Fmt.bytes(m.swapTotal))")
-                    Stat(label: "Dostupné", value: Fmt.bytes(m.free))
+                    Stat(label: L("Dostupné", "Available"), value: Fmt.bytes(m.free))
                 }
             }
 
@@ -488,21 +491,21 @@ struct DiskCard: View {
                         .animation(.easeInOut(duration: 1), value: usedFraction)
                     VStack(spacing: 0) {
                         Text(Fmt.percent(usedFraction)).font(.system(size: 18, weight: .bold, design: .rounded))
-                        Text("obsazeno").font(.system(size: 9)).foregroundStyle(.secondary)
+                        Text(L("obsazeno", "used")).font(.system(size: 9)).foregroundStyle(.secondary)
                     }
                 }
                 .frame(width: 96, height: 96)
 
                 VStack(alignment: .leading, spacing: 8) {
-                    Stat(label: "Obsazeno", value: Fmt.bytes(UInt64(d.used), style: .file))
-                    Stat(label: "Volné", value: Fmt.bytes(UInt64(d.available), style: .file))
-                    Stat(label: "Kapacita", value: Fmt.bytes(UInt64(d.total), style: .file))
+                    Stat(label: L("Obsazeno", "Used"), value: Fmt.bytes(UInt64(d.used), style: .file))
+                    Stat(label: L("Volné", "Free"), value: Fmt.bytes(UInt64(d.available), style: .file))
+                    Stat(label: L("Kapacita", "Capacity"), value: Fmt.bytes(UInt64(d.total), style: .file))
                 }
             }
 
             HStack(spacing: 24) {
-                Stat(label: "Čtení", value: Fmt.rate(d.readPerSec), color: Palette.read, chars: 10)
-                Stat(label: "Zápis", value: Fmt.rate(d.writePerSec), color: Palette.write)
+                Stat(label: L("Čtení", "Read"), value: Fmt.rate(d.readPerSec), color: Palette.read, chars: 10)
+                Stat(label: L("Zápis", "Write"), value: Fmt.rate(d.writePerSec), color: Palette.write)
             }
 
             Sparkline(series: [("Čtení", monitor.readHistory, Palette.read), ("Zápis", monitor.writeHistory, Palette.write)],

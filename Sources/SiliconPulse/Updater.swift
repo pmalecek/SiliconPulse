@@ -11,6 +11,10 @@ final class Updater {
     static let shared = Updater()
 
     static let repo = "pmalecek/SiliconPulse"
+
+    /// Neviditelná značka chyb při instalaci (ty se ukazují i v dashboardu), nezávislá na jazyce.
+    static let installErrorPrefix = "\u{200B}"
+    static func isInstallError(_ msg: String) -> Bool { msg.hasPrefix(installErrorPrefix) }
     private static let checkInterval: TimeInterval = 12 * 3600
 
     struct Release: Equatable {
@@ -81,14 +85,14 @@ final class Updater {
             request.setValue("SiliconPulse-Updater", forHTTPHeaderField: "User-Agent")
             request.timeoutInterval = 20
             let (data, response) = try await URLSession.shared.data(for: request)
-            guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw UpdateError.message("GitHub neodpověděl") }
+            guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw UpdateError.message(L("GitHub neodpověděl", "GitHub did not respond")) }
             guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let tag = json["tag_name"] as? String,
                   let page = (json["html_url"] as? String).flatMap(URL.init(string:)),
                   let assets = json["assets"] as? [[String: Any]],
                   let dmg = assets.first(where: { ($0["name"] as? String)?.hasSuffix(".dmg") == true }),
                   let dmgURL = (dmg["browser_download_url"] as? String).flatMap(URL.init(string:))
-            else { throw UpdateError.message("Vydání nemá instalátor") }
+            else { throw UpdateError.message(L("Vydání nemá instalátor", "Release has no installer")) }
 
             let version = tag.hasPrefix("v") ? String(tag.dropFirst()) : tag
             let notes = json["body"] as? String ?? ""
@@ -121,12 +125,12 @@ final class Updater {
         state = .downloading
         do {
             let (tmp, response) = try await URLSession.shared.download(from: release.dmgURL)
-            guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw UpdateError.message("Stažení selhalo") }
+            guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw UpdateError.message(L("Stažení selhalo", "Download failed")) }
 
             // Ověření integrity: bez kontrolního součtu ani s nesouhlasným nic neinstalujeme.
-            guard let expected = release.sha256 else { throw UpdateError.message("Vydání nemá kontrolní součet") }
+            guard let expected = release.sha256 else { throw UpdateError.message(Self.installErrorPrefix + L("Vydání nemá kontrolní součet", "Release has no checksum")) }
             let digest = SHA256.hash(data: try Data(contentsOf: tmp)).map { String(format: "%02x", $0) }.joined()
-            guard digest == expected else { throw UpdateError.message("Kontrolní součet nesouhlasí") }
+            guard digest == expected else { throw UpdateError.message(Self.installErrorPrefix + L("Kontrolní součet nesouhlasí", "Checksum mismatch")) }
 
             state = .installing
             let target = Bundle.main.bundleURL
@@ -142,7 +146,7 @@ final class Updater {
         let fm = FileManager.default
         let parent = target.deletingLastPathComponent()
         guard fm.isWritableFile(atPath: parent.path) else {
-            throw UpdateError.message("Do složky \(parent.path) nelze zapisovat. Přesuňte aplikaci do složky Aplikace.")
+            throw UpdateError.message(Self.installErrorPrefix + L("Do složky \(parent.path) nelze zapisovat. Přesuňte aplikaci do složky Aplikace.", "Can’t write to \(parent.path). Move the app to the Applications folder."))
         }
         let mount = fm.temporaryDirectory.appendingPathComponent("SiliconPulse-update-\(UUID().uuidString)")
         try fm.createDirectory(at: mount, withIntermediateDirectories: true)
@@ -150,7 +154,7 @@ final class Updater {
         defer { _ = try? run("/usr/bin/hdiutil", ["detach", mount.path, "-force"]) }
 
         let source = mount.appendingPathComponent("SiliconPulse.app")
-        guard fm.fileExists(atPath: source.path) else { throw UpdateError.message("V instalátoru chybí aplikace") }
+        guard fm.fileExists(atPath: source.path) else { throw UpdateError.message(Self.installErrorPrefix + L("V instalátoru chybí aplikace", "Installer does not contain the app")) }
 
         // Kopie na stejný svazek jako cíl, aby byla výměna atomická.
         let staged = parent.appendingPathComponent(".SiliconPulse-update.app")

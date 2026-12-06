@@ -29,8 +29,8 @@ struct CacheHierarchyView: View {
         let chip = monitor.chip
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("Hierarchie cache").font(.system(size: 13, weight: .semibold))
-                Text("tok dat mezi úrovněmi").font(.system(size: 11)).foregroundStyle(.secondary)
+                Text(L("Hierarchie cache", "Cache hierarchy")).font(.system(size: 13, weight: .semibold))
+                Text(L("tok dat mezi úrovněmi", "data flow between levels")).font(.system(size: 11)).foregroundStyle(.secondary)
                 Spacer()
                 legend
             }
@@ -45,35 +45,35 @@ struct CacheHierarchyView: View {
                     }
 
                     // L1 (za jádro)
-                    levelBox(title: "L1 · \(chip.pCores)×", detail: "\(kb(chip.pL1i)) I + \(kb(chip.pL1d)) D", note: "na každé P-jádro", tint: Palette.pCore)
+                    levelBox(title: "L1 · \(chip.pCores)×", detail: "\(kb(chip.pL1i)) I + \(kb(chip.pL1d)) D", note: L("na každé P-jádro", "per P-core"), tint: Palette.pCore)
                         .frame(width: boxW).position(x: w * Col.l1, y: h * rowP)
-                    levelBox(title: "L1 · \(chip.eCores)×", detail: "\(kb(chip.eL1i)) I + \(kb(chip.eL1d)) D", note: "na každé E-jádro", tint: Palette.eCore)
+                    levelBox(title: "L1 · \(chip.eCores)×", detail: "\(kb(chip.eL1i)) I + \(kb(chip.eL1d)) D", note: L("na každé E-jádro", "per E-core"), tint: Palette.eCore)
                         .frame(width: boxW).position(x: w * Col.l1, y: h * rowE)
 
                     // L2 (za cluster)
-                    levelBox(title: "L2 · \(Fmt.bytes(UInt64(chip.pL2)))", detail: Fmt.rate(pLink.total), note: "sdílí \(chip.pCores) P-jádra", tint: Palette.pCore, glow: FlowScale.level(pLink.total))
+                    levelBox(title: "L2 · \(Fmt.bytes(UInt64(chip.pL2)))", detail: Fmt.rate(pLink.total), note: L("sdílí \(chip.pCores) P-jádra", "shared by \(chip.pCores) P-cores"), tint: Palette.pCore, glow: FlowScale.level(pLink.total))
                         .frame(width: boxW).position(x: w * Col.l2, y: h * rowP)
-                    levelBox(title: "L2 · \(Fmt.bytes(UInt64(chip.eL2)))", detail: Fmt.rate(eLink.total), note: "sdílí \(chip.eCores) E-jader", tint: Palette.eCore, glow: FlowScale.level(eLink.total))
+                    levelBox(title: "L2 · \(Fmt.bytes(UInt64(chip.eL2)))", detail: Fmt.rate(eLink.total), note: L("sdílí \(chip.eCores) E-jader", "shared by \(chip.eCores) E-cores"), tint: Palette.eCore, glow: FlowScale.level(eLink.total))
                         .frame(width: boxW).position(x: w * Col.l2, y: h * rowE)
 
                     // SLC (celý čip)
                     slcBox.frame(width: boxW, height: h * 0.86).position(x: w * Col.slc, y: h * 0.5)
 
                     // DRAM
-                    levelBox(title: "Paměť · \(Fmt.bytes(chip.memoryBytes))", detail: Fmt.rate(cpuDram.total), note: "provoz CPU do DRAM", tint: Palette.memory, glow: FlowScale.level(cpuDram.total))
+                    levelBox(title: L("Paměť", "Memory") + " · \(Fmt.bytes(chip.memoryBytes))", detail: Fmt.rate(cpuDram.total), note: L("provoz CPU do DRAM", "CPU traffic to DRAM"), tint: Palette.memory, glow: FlowScale.level(cpuDram.total))
                         .frame(width: boxW).position(x: w * Col.dram, y: h * 0.5)
 
                     // Popisky tras
                     rateLabel(pLink).position(x: w * (Col.l2 + Col.slc) / 2, y: h * rowP - 30)
                     rateLabel(eLink).position(x: w * (Col.l2 + Col.slc) / 2, y: h * rowE + 30)
                     rateLabel(cpuDram).position(x: w * (Col.slc + Col.dram) / 2, y: h * 0.5 - 32)
-                    Text("neměřeno")
+                    Text(L("neměřeno", "not measured"))
                         .font(.system(size: 9)).foregroundStyle(.tertiary)
                         .position(x: w * (Col.l1 + Col.l2) / 2, y: h * 0.5)
                 }
             }
             .frame(height: height)
-            Text("L1 a L2: velikosti z macOS, zaplnění a úspěšnost L1/L2 nelze bez práv roota změřit. Tok L2 ↔ SLC jsou data, která v L2 nebyla (a zápisy zpět). SLC: velikost \(monitor.chip.slcEstimate == nil ? "Apple neuvádí" : "je odhad z veřejných analýz (Apple ji neuvádí)"), úspěšnost z čítačů paměťového řadiče.")
+            Text(L("L1 a L2: velikosti z macOS, zaplnění a úspěšnost L1/L2 nelze bez práv roota změřit. Tok L2 ↔ SLC jsou data, která v L2 nebyla (a zápisy zpět). SLC: velikost \(monitor.chip.slcEstimate == nil ? "Apple neuvádí" : "je odhad z veřejných analýz (Apple ji neuvádí)"), úspěšnost z čítačů paměťového řadiče.", "L1 and L2: sizes from macOS; L1/L2 occupancy and hit rate can’t be measured without root. L2 ↔ SLC traffic is data that missed L2 (and write-backs). SLC: size \(monitor.chip.slcEstimate == nil ? "not published by Apple" : "is an estimate from public analyses (Apple doesn’t publish it)"), hit rate from memory-controller counters."))
                 .font(.system(size: 10)).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -121,13 +121,13 @@ struct CacheHierarchyView: View {
                 VStack(spacing: 0) {
                     Text((s.slcEstimated ? "≈ " : "") + Fmt.percent(s.slcHitRate)).font(.system(size: 15, weight: .bold, design: .rounded))
                         .contentTransition(.numericText())
-                    Text(s.slcEstimated ? "odhad" : "zásahy").font(.system(size: 8)).foregroundStyle(.secondary)
+                    Text(s.slcEstimated ? L("odhad", "estimate") : L("zásahy", "hits")).font(.system(size: 8)).foregroundStyle(.secondary)
                 }
             }
             .frame(width: 70, height: 70)
-            Text("CPU z cache \(Fmt.percent(cpuServedBySLC))")
+            Text(L("CPU z cache \(Fmt.percent(cpuServedBySLC))", "CPU from cache \(Fmt.percent(cpuServedBySLC))"))
                 .font(.system(size: 10, weight: .medium, design: .monospaced)).foregroundStyle(Palette.power)
-            Text("sdílí celý čip").font(.system(size: 9)).foregroundStyle(.secondary)
+            Text(L("sdílí celý čip", "shared by whole chip")).font(.system(size: 9)).foregroundStyle(.secondary)
         }
         .padding(8)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -165,8 +165,8 @@ struct CacheHierarchyView: View {
 
     private var legend: some View {
         HStack(spacing: 12) {
-            HStack(spacing: 4) { Circle().fill(FlowColors.read).frame(width: 6, height: 6); Text("čtení") }
-            HStack(spacing: 4) { Circle().fill(FlowColors.write).frame(width: 6, height: 6); Text("zápis") }
+            HStack(spacing: 4) { Circle().fill(FlowColors.read).frame(width: 6, height: 6); Text(L("čtení", "read")) }
+            HStack(spacing: 4) { Circle().fill(FlowColors.write).frame(width: 6, height: 6); Text(L("zápis", "write")) }
         }
         .font(.system(size: 10)).foregroundStyle(.secondary)
     }

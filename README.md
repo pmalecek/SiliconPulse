@@ -24,6 +24,8 @@ pravým tlačítkem → **Otevřít** (aplikace je podepsaná jen ad-hoc).
 
 ## Funkce
 
+**Jazyk:** čeština a angličtina, přepínač s vlaječkou 🇨🇿 CZ / 🇬🇧 EN v dashboardu i v panelu v liště (výchozí podle jazyka systému).
+
 **Přehled**
 - vytížení a frekvence každého jádra CPU (P/E clustery)
 - hierarchie cache L1 → L2 → SLC → paměť s živým tokem dat a úspěšností SLC
