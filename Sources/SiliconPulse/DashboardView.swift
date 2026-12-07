@@ -172,7 +172,7 @@ enum Snapshot {
                 ("Apple A18 Pro", 2, 4), ("Apple A19 Pro", 2, 4), ("Apple A20 Pro", 2, 4)]
             for (n, p, e) in chips {
                 let c = ChipInfo(name: n, eCores: e, pCores: p, gpuCores: 0, aneCores: 0, memoryBytes: 0, eL2: 0, pL2: 0, eL1i: 0, eL1d: 0, pL1i: 0, pL1d: 0)
-                print("\(n) (\(p)P+\(e)E): \(c.memoryBandwidth.map { "\($0 / 1e9) GB/s" } ?? "neznámá")\(c.memoryBandwidthEstimated ? " (odhad)" : "")")
+                print("\(n) (\(p)P+\(e)E): SLC \(c.slcEstimate.map { "\($0 >> 20) MB" } ?? "?"), \(c.memoryBandwidth.map { "\($0 / 1e9) GB/s" } ?? "neznámá")\(c.memoryBandwidthEstimated ? " (odhad)" : "")")
             }
             print("Tento Mac: \(FlowScale.bandwidthLabel), známá: \(FlowScale.knownBandwidth != nil)")
             NSApplication.shared.terminate(nil)

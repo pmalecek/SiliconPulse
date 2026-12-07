@@ -52,9 +52,10 @@ struct ChipInfo {
         let mb = 1 << 20
         switch n {
         case "M1", "M2", "M3", "M4": return 8 * mb
-        case "M1 Pro", "M2 Pro": return 24 * mb
+        case "M3 Pro": return 12 * mb
+        case "M1 Pro", "M2 Pro", "M4 Pro": return 24 * mb
         case "M1 Max", "M2 Max", "M3 Max": return 48 * mb
-        case "M1 Ultra", "M2 Ultra": return 96 * mb
+        case "M1 Ultra", "M2 Ultra", "M3 Ultra": return 96 * mb   // Ultra = 2× Max
         default: return nil
         }
     }
